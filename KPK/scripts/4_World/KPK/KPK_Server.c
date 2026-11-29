@@ -1170,7 +1170,8 @@ class KPK_Server
 	// «ПСИ-ЗОНЫ» of «Куратор»: change / switch / delete a zone of the PsiZone mod
 	protected void HandlePsiZoneCmd(PlayerBase player, KPK_Account acc, KPK_Req req)
 	{
-#ifdef PSIZONE
+		// PSIZONE_EDIT: a PsiZone build that can change zones (an older PsiZone only has PSIZONE)
+#ifdef PSIZONE_EDIT
 		string who = "KPK admin " + acc.Callsign + " (" + acc.SteamId + ")";
 		string err;
 		string done;
@@ -1197,7 +1198,7 @@ class KPK_Server
 		else
 			Msg(player, done);
 #else
-		Msg(player, "Мод PsiZone не установлен");
+		Msg(player, "Правка зон требует новую версию мода PsiZone");
 #endif
 	}
 
