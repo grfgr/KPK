@@ -13,13 +13,17 @@ class KPK_Menu extends UIScriptedMenu
 	static const int P_CHAT = 6;
 	static const int P_CONTACTS = 7;
 	static const int P_METRO = 8;        // «Куратор» only: metro lines (needs the Drezina mod)
-	static const int P_LOGIN = 9;
-	static const int P_BOOT = 10;
-	static const int TAB_COUNT = 9;
+	static const int P_PSI = 9;          // «Куратор» only: psi zones (needs the PsiZone mod)
+	static const int P_LOGIN = 10;
+	static const int P_BOOT = 11;
+	static const int TAB_COUNT = 10;
+	static const int TAB_SLOTS = 9;      // module tabs that fit the sidebar; more scroll
 
 	// button ids
-	static const int B_TAB = 1;          // 1..9
+	static const int B_TAB = 1;          // 1..10
 	static const int B_CLOSE = 90;
+	static const int B_TAB_UP = 91;      // sidebar: scroll the module tabs
+	static const int B_TAB_DOWN = 92;
 	static const int B_LOGIN = 100;
 	static const int B_MAP_SELF = 200;
 	static const int B_MAP_GOTO = 201;
@@ -90,6 +94,9 @@ class KPK_Menu extends UIScriptedMenu
 	static const int B_M_ALL = 1001;      // metro: show all lines
 	static const int B_M_RELOAD = 1002;   // metro: read the lines again
 	static const int B_M_DEL = 1003;      // metro: delete the selected line (press twice)
+	static const int B_Z_ALL = 1100;      // psi zones: show all on the map
+	static const int B_Z_ONE = 1101;      // psi zones: show the selected one
+	static const int B_Z_RELOAD = 1102;   // psi zones: ask the server again
 
 	protected ref array<ref KPK_Button> m_Buttons;
 	protected ref array<ref KPK_Button> m_Tabs;
@@ -165,6 +172,19 @@ class KPK_Menu extends UIScriptedMenu
 	protected int m_MetroDelWait;            // line id asked to be deleted, waiting for new data
 	protected float m_MetroDelTime;
 	protected int m_MetroVer = -1;           // Drezina data version the lists were built from
+
+	// sidebar scrolling (full models): first visible module tab
+	protected int m_TabScroll;
+	protected KPK_Button m_TabUp;
+	protected KPK_Button m_TabDown;
+
+	// psi zones («Куратор», PsiZone mod)
+	protected ref KPK_List m_PsiList;
+	protected MultilineTextWidget m_PsiInfo;
+	protected int m_PsiSel = -1;
+	protected float m_PsiAge;                // seconds since the zones arrived (timers count down)
+	protected float m_PsiTick;
+	protected int m_PsiCount = -1;
 
 	// map
 	protected MapWidget m_Map;
@@ -609,6 +629,9 @@ class KPK_Menu extends UIScriptedMenu
 		if (m_Theme.Glitch)
 			modules = "# # #";
 		KPK_UI.Text(m_Screen, modules, 0.012, 0.09, 0.15, 0.03, 13, KPK_UI.C_ACCENT);
+		// more modules than fit: two small keys scroll the list (the mouse wheel too)
+		m_TabUp = AddButton(m_Screen, B_TAB_UP, "^", 0.106, 0.091, 0.024, 0.028);
+		m_TabDown = AddButton(m_Screen, B_TAB_DOWN, "v", 0.134, 0.091, 0.024, 0.028);
 		for (int i = 0; i < TAB_COUNT; i++)
 		{
 			string tabName = m_Theme.Tabs[i];
@@ -668,6 +691,10 @@ class KPK_Menu extends UIScriptedMenu
 				if (m_Admin)
 					built = BuildMetro();
 				break;
+			case P_PSI:
+				if (m_Admin)
+					built = BuildPsi();
+				break;
 		}
 		if (!built)
 			return;
@@ -683,7 +710,7 @@ class KPK_Menu extends UIScriptedMenu
 	{
 		if (!m_Built || page < 0 || page >= TAB_COUNT || !m_Built[page])
 			return;
-		if (page == P_MAP || page == P_METRO)
+		if (page == P_MAP || page == P_METRO || page == P_PSI)
 			DestroyMap();
 		if (m_Pages[page])
 			m_Pages[page].Unlink();
@@ -723,10 +750,106 @@ class KPK_Menu extends UIScriptedMenu
 		}
 	}
 
+	// a module tab this device has: the brick three, admin-only ones on «Куратор» only
+	protected bool TabAvailable(int i)
+	{
+		if (!m_Full && i > P_PARTY)
+			return false;
+		if ((i == P_METRO || i == P_PSI) && !m_Admin)
+			return false;
+		return true;
+	}
+
 	protected void ShowTabs(bool show)
 	{
+		if (!m_Full)
+		{
+			for (int i = 0; i < m_Tabs.Count(); i++)
+				m_Tabs[i].Show(show && TabAvailable(i));
+			return;
+		}
+		LayoutTabs(show);
+	}
+
+	// full models: the available tabs in a window of TAB_SLOTS, scrolled by m_TabScroll
+	protected void LayoutTabs(bool show)
+	{
+		array<int> avail = new array<int>();
 		for (int i = 0; i < m_Tabs.Count(); i++)
-			m_Tabs[i].Show(show && (m_Full || i <= P_PARTY) && (i != P_METRO || m_Admin));
+		{
+			if (TabAvailable(i))
+				avail.Insert(i);
+		}
+		int maxScroll = Math.Max(0, avail.Count() - TAB_SLOTS);
+		m_TabScroll = Math.Clamp(m_TabScroll, 0, maxScroll);
+		for (int t = 0; t < m_Tabs.Count(); t++)
+			m_Tabs[t].Show(false);
+		for (int k = 0; k < avail.Count(); k++)
+		{
+			int slot = k - m_TabScroll;
+			if (slot < 0 || slot >= TAB_SLOTS)
+				continue;
+			KPK_Button tab = m_Tabs[avail[k]];
+			if (tab.m_Root)
+				tab.m_Root.SetPos(0.008, 0.125 + slot * 0.065);
+			tab.Show(show);
+		}
+		bool scroll = show && maxScroll > 0;
+		if (m_TabUp)
+		{
+			m_TabUp.Show(scroll);
+			m_TabUp.SetEnabled(m_TabScroll > 0);
+		}
+		if (m_TabDown)
+		{
+			m_TabDown.Show(scroll);
+			m_TabDown.SetEnabled(m_TabScroll < maxScroll);
+		}
+	}
+
+	protected void ScrollTabs(int delta)
+	{
+		if (!m_Full)
+			return;
+		m_TabScroll += delta;
+		LayoutTabs(m_Page >= 0 && m_Page < TAB_COUNT);
+	}
+
+	// the shown tab must be inside the window
+	protected void ScrollToTab(int page)
+	{
+		if (!m_Full || page < 0 || page >= TAB_COUNT)
+			return;
+		int k = 0;
+		for (int i = 0; i < page; i++)
+		{
+			if (TabAvailable(i))
+				k++;
+		}
+		if (k < m_TabScroll)
+			m_TabScroll = k;
+		else if (k >= m_TabScroll + TAB_SLOTS)
+			m_TabScroll = k - TAB_SLOTS + 1;
+	}
+
+	override bool OnMouseWheel(Widget w, int x, int y, int wheel)
+	{
+		// over the sidebar: scroll the module tabs
+		if (m_Full && m_Screen && wheel != 0)
+		{
+			float sx, sy, sw, sh;
+			m_Screen.GetScreenPos(sx, sy);
+			m_Screen.GetScreenSize(sw, sh);
+			if (x >= sx && x <= sx + sw * 0.165 && y >= sy + sh * 0.083 && y <= sy + sh * 0.73)
+			{
+				if (wheel > 0)
+					ScrollTabs(-1);
+				else
+					ScrollTabs(1);
+				return true;
+			}
+		}
+		return super.OnMouseWheel(w, x, y, wheel);
 	}
 
 	protected void ShowPage(int page)
@@ -744,9 +867,10 @@ class KPK_Menu extends UIScriptedMenu
 			m_Tabs[t].SetActive(t == page);
 		if (page < TAB_COUNT)
 			m_LastTab = page;
+		ScrollToTab(page);
 		// the map widget only exists while its page is shown: a hidden MapWidget
 		// sometimes bleeds through other widgets (map tiles inside text fields)
-		if (page == P_MAP || page == P_METRO)
+		if (page == P_MAP || page == P_METRO || page == P_PSI)
 			CreateMap();
 		else
 			DestroyMap();
@@ -1177,6 +1301,11 @@ class KPK_Menu extends UIScriptedMenu
 		if (m_Page == P_METRO)
 		{
 			RedrawMetroMarks();
+			return;
+		}
+		if (m_Page == P_PSI)
+		{
+			RedrawPsiMarks();
 			return;
 		}
 		KPK_View v = KPK_Client.s_View;
@@ -1710,6 +1839,238 @@ class KPK_Menu extends UIScriptedMenu
 
 		PlayerBase player = PlayerBase.Cast(GetGame().GetPlayer());
 		string info = "Линий: " + m_MetroLines.Count() + "   ·   пересечений: " + m_MetroCross.Count();
+		if (player)
+		{
+			vector pos = player.GetPosition();
+			m_Map.AddUserMark(pos, "Я", KPK_UI.C_WHITE, "\\DZ\\gear\\navigation\\data\\map_viewpoint_ca.paa");
+			info += "   ·   я: " + At(pos);
+		}
+		if (m_MapInfo)
+			m_MapInfo.SetText(info);
+	}
+
+	// =================================================================== psi zones (admin «Куратор»)
+	// The zones of the PsiZone mod: they come with the view (server side, #ifdef PSIZONE in KPK_Server).
+	// Left the map with the zones as dotted rings, right the list and the card of the selected zone.
+
+	protected Widget BuildPsi()
+	{
+		Widget page = Content();
+
+		Widget mapBox = KPK_UI.Panel(page, 0, 0, 0.6, 1, 0xFF000000, true);
+		m_MapHolder = KPK_UI.Frame(mapBox, 0.004, 0.004, 0.992, 0.992);
+		KPK_UI.Panel(mapBox, 0, 0, 1, 1, KPK_UI.C_TINT);
+		KPK_UI.Panel(mapBox, 0, 0, 1, 0.004, KPK_UI.C_EDGE);
+		KPK_UI.Panel(mapBox, 0, 0.996, 1, 0.004, KPK_UI.C_EDGE);
+		m_MapInfo = KPK_UI.Text(mapBox, "", 0.02, 0.94, 0.96, 0.05, 13, KPK_UI.C_ACCENT);
+
+		Widget side = KPK_UI.Card(page, 0.615, 0, 0.385, 1, "ПСИ-ЗОНЫ");
+		m_PsiList = new KPK_List(side, 0.04, 0.08, 0.92, 0.42, 7, "— пси-зон нет —");
+		m_PsiList.SetWrap(true);
+		m_Lists.Insert(m_PsiList);
+		KPK_UI.Panel(side, 0.04, 0.515, 0.92, 0.002, KPK_UI.C_LINE);
+		m_PsiInfo = KPK_UI.MText(side, 0.04, 0.525, 0.92, 0.355, 12, KPK_UI.C_TEXT);
+
+		AddButton(side, B_Z_ONE, "К ЗОНЕ", 0.04, 0.89, 0.45, 0.045);
+		AddButton(side, B_Z_ALL, "ВСЕ ЗОНЫ", 0.51, 0.89, 0.45, 0.045);
+		AddButton(side, B_Z_RELOAD, "ОБНОВИТЬ", 0.04, 0.943, 0.92, 0.045);
+
+		m_PsiCount = -1;
+		m_PsiTick = 0;
+		// fresh data every time the tab is opened
+		KPK_Client.SendText(KPK_C.ADMIN, "", "", KPK_AdminCmd.PSI_REFRESH);
+		return page;
+	}
+
+	protected array<ref KPK_PsiZoneView> PsiZones()
+	{
+		KPK_View v = KPK_Client.s_View;
+		if (!v || !v.PsiZones)
+			return new array<ref KPK_PsiZoneView>();
+		return v.PsiZones;
+	}
+
+	// a timer counted down since the view arrived
+	protected int PsiLeft(KPK_PsiZoneView z)
+	{
+		if (z.SecondsLeft < 0)
+			return -1;
+		return Math.Max(0, z.SecondsLeft - Math.Floor(m_PsiAge));
+	}
+
+	protected string PsiTime(int seconds)
+	{
+		int m = seconds / 60;
+		int sec = seconds % 60;
+		string ss = sec.ToString();
+		if (sec < 10)
+			ss = "0" + ss;
+		if (m >= 60)
+		{
+			int h = m / 60;
+			int mm = m % 60;
+			string ms = mm.ToString();
+			if (mm < 10)
+				ms = "0" + ms;
+			return h.ToString() + ":" + ms + ":" + ss;
+		}
+		return m.ToString() + ":" + ss;
+	}
+
+	protected string PsiStrength(float st)
+	{
+		return (Math.Round(st * 100) / 100.0).ToString();
+	}
+
+	protected int PsiColor(KPK_PsiZoneView z)
+	{
+		if (!z.Enabled)
+			return KPK_UI.C_DIM;
+		if (z.Temporary)
+			return KPK_UI.C_ACCENT;
+		return 0xFFB48CFF;
+	}
+
+	protected void RefreshPsi()
+	{
+		if (!m_PsiList)
+			return;
+		KPK_View v = KPK_Client.s_View;
+		array<ref KPK_PsiZoneView> zones = PsiZones();
+		array<string> rows = new array<string>();
+		array<int> colors = new array<int>();
+		foreach (KPK_PsiZoneView z : zones)
+		{
+			string row = "#" + z.Id.ToString() + " " + z.Name + "  ·  сила " + PsiStrength(z.Strength) + "  ·  R " + Math.Round(z.Radius).ToString() + " м";
+			int left = PsiLeft(z);
+			if (left >= 0)
+				row += "  ·  " + PsiTime(left);
+			else if (z.Temporary)
+				row += "  ·  до рестарта";
+			if (!z.Enabled)
+				row += "  ·  выкл";
+			if (z.InsideCount > 0)
+				row += "  ·  внутри: " + z.InsideCount.ToString();
+			rows.Insert(row);
+			colors.Insert(PsiColor(z));
+		}
+		m_PsiList.Set(rows, colors);
+		if (m_PsiSel >= zones.Count())
+			m_PsiSel = -1;
+		if (m_PsiSel >= 0)
+			m_PsiList.Select(m_PsiSel);
+
+		if (m_PsiInfo)
+		{
+			string info;
+			if (v && !v.PsiZoneMod)
+				info = "Мод PsiZone на сервере не запущен.";
+			else if (m_PsiSel < 0 || m_PsiSel >= zones.Count())
+				info = "Зон: " + zones.Count().ToString() + ". Выберите зону в списке.\nФиолетовые — постоянные (zones.json), оранжевые — временные, серые — выключены.\nСоздаются и удаляются командой /psi в чате.";
+			else
+			{
+				KPK_PsiZoneView s = zones[m_PsiSel];
+				info = "#" + s.Id.ToString() + " «" + s.Name + "»\n";
+				info += "Сила поля: " + PsiStrength(s.Strength) + "\n";
+				info += "Радиус: " + Math.Round(s.Radius).ToString() + " м";
+				if (s.CurrentRadius < s.Radius - 0.5)
+					info += " (растёт: " + Math.Round(s.CurrentRadius).ToString() + " м)";
+				info += "\nКвадрат " + KPK_UI.Grid(s.X, s.Z) + "  (X " + Math.Round(s.X).ToString() + ", Z " + Math.Round(s.Z).ToString() + ")\n";
+				if (s.Temporary)
+					info += "Временная";
+				else
+					info += "Постоянная";
+				int sl = PsiLeft(s);
+				if (sl >= 0)
+					info += ", исчезнет через " + PsiTime(sl);
+				else if (s.Temporary)
+					info += ", до рестарта сервера";
+				info += "\n";
+				if (!s.Enabled)
+					info += "Выключена\n";
+				if (s.Phantoms)
+					info += "Фантомы: да\n";
+				else
+					info += "Фантомы: нет\n";
+				if (s.InsideCount > 0)
+					info += "Внутри: " + s.Inside;
+				else
+					info += "Внутри никого";
+			}
+			m_PsiInfo.SetText(info);
+		}
+		RedrawPsiMarks();
+	}
+
+	// once a second: timers; new data from the server resets the age
+	protected void PsiTick(float timeslice)
+	{
+		m_PsiAge += timeslice;
+		m_PsiTick += timeslice;
+		if (m_PsiTick >= 1)
+		{
+			m_PsiTick = 0;
+			RefreshPsi();
+		}
+	}
+
+	protected void FitPsiAll()
+	{
+		array<vector> pts = new array<vector>();
+		foreach (KPK_PsiZoneView z : PsiZones())
+		{
+			pts.Insert(Vector(z.X - z.Radius, 0, z.Z - z.Radius));
+			pts.Insert(Vector(z.X + z.Radius, 0, z.Z + z.Radius));
+		}
+		FitMetro(pts);
+	}
+
+	protected void FitPsiZone()
+	{
+		array<ref KPK_PsiZoneView> zones = PsiZones();
+		if (m_PsiSel < 0 || m_PsiSel >= zones.Count())
+		{
+			FitPsiAll();
+			return;
+		}
+		KPK_PsiZoneView z = zones[m_PsiSel];
+		array<vector> pts = new array<vector>();
+		pts.Insert(Vector(z.X - z.Radius * 1.3, 0, z.Z - z.Radius * 1.3));
+		pts.Insert(Vector(z.X + z.Radius * 1.3, 0, z.Z + z.Radius * 1.3));
+		FitMetro(pts);
+	}
+
+	// every zone as a ring of dots with its name in the centre
+	protected void RedrawPsiMarks()
+	{
+		if (!m_Map || m_Page != P_PSI)
+			return;
+		m_Map.ClearUserMarks();
+		string dot = "\\KPK\\data\\kpk_metro_dot_ca.paa";
+		string centre = "\\KPK\\data\\kpk_metro_cross_ca.paa";
+		array<ref KPK_PsiZoneView> zones = PsiZones();
+		for (int i = 0; i < zones.Count(); i++)
+		{
+			KPK_PsiZoneView z = zones[i];
+			int color = PsiColor(z);
+			if (m_PsiSel >= 0 && m_PsiSel != i)
+				color = (color & 0x00FFFFFF) | 0x80000000;
+			// more dots on a bigger ring, 24..72
+			int n = Math.Clamp(Math.Round(z.Radius / 8), 24, 72);
+			for (int k = 0; k < n; k++)
+			{
+				float a = Math.PI2 * k / n;
+				m_Map.AddUserMark(Vector(z.X + Math.Cos(a) * z.Radius, 0, z.Z + Math.Sin(a) * z.Radius), "", color, dot);
+			}
+			string label = "#" + z.Id.ToString() + " " + z.Name;
+			int left = PsiLeft(z);
+			if (left >= 0)
+				label += " (" + PsiTime(left) + ")";
+			m_Map.AddUserMark(Vector(z.X, 0, z.Z), label, color, centre);
+		}
+
+		PlayerBase player = PlayerBase.Cast(GetGame().GetPlayer());
+		string info = "Пси-зон: " + zones.Count().ToString();
 		if (player)
 		{
 			vector pos = player.GetPosition();
@@ -2965,6 +3326,8 @@ class KPK_Menu extends UIScriptedMenu
 
 	void OnView()
 	{
+		// fresh zone timers came with the view
+		m_PsiAge = 0;
 		if (m_Booting)
 			return;
 		KPK_View v = KPK_Client.s_View;
@@ -3060,6 +3423,7 @@ class KPK_Menu extends UIScriptedMenu
 			case P_CHAT: RefreshChat(); break;
 			case P_CONTACTS: RefreshContacts(); break;
 			case P_METRO: RefreshMetro(); break;
+			case P_PSI: RefreshPsi(); break;
 		}
 	}
 
@@ -3194,7 +3558,9 @@ class KPK_Menu extends UIScriptedMenu
 
 		if (m_Page == P_METRO)
 			MetroTick(timeslice);
-		if (m_Page == P_MAP || m_Page == P_METRO)
+		if (m_Page == P_PSI)
+			PsiTick(timeslice);
+		if (m_Page == P_MAP || m_Page == P_METRO || m_Page == P_PSI)
 		{
 			m_MapRedrawTime += timeslice;
 			if (m_MapRedrawTime > 1)
@@ -3372,6 +3738,12 @@ class KPK_Menu extends UIScriptedMenu
 				m_AdminName.SetText(pe.Callsign);
 			RefreshAdmin();
 		}
+		else if (list == m_PsiList)
+		{
+			m_PsiSel = m_PsiList.Selected();
+			RefreshPsi();
+			FitPsiZone();
+		}
 		else if (list == m_MetroLineList)
 		{
 			m_MetroSel = m_MetroLineList.Selected();
@@ -3415,6 +3787,30 @@ class KPK_Menu extends UIScriptedMenu
 		if (id >= B_TAB && id < B_TAB + TAB_COUNT)
 		{
 			ShowPage(id - B_TAB);
+			return;
+		}
+		if (id == B_TAB_UP || id == B_TAB_DOWN)
+		{
+			if (id == B_TAB_UP)
+				ScrollTabs(-1);
+			else
+				ScrollTabs(1);
+			return;
+		}
+		if (id == B_Z_ALL)
+		{
+			FitPsiAll();
+			return;
+		}
+		if (id == B_Z_ONE)
+		{
+			FitPsiZone();
+			return;
+		}
+		if (id == B_Z_RELOAD)
+		{
+			KPK_Client.SendText(KPK_C.ADMIN, "", "", KPK_AdminCmd.PSI_REFRESH);
+			SetStatus("Пси-зоны: запрос отправлен...");
 			return;
 		}
 		if (id == B_M_LINE)
