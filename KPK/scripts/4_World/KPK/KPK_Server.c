@@ -1144,6 +1144,7 @@ class KPK_Server
 	// admin KPK: every registered player (online first) with faction and admin mark
 	protected void FillAdmin(KPK_View view, string adminId)
 	{
+		FillPsiZones(view);
 		map<string, PlayerBase> online = OnlinePlayers();
 		for (int pass = 0; pass < 2; pass++)
 		{
@@ -1164,6 +1165,43 @@ class KPK_Server
 					return;
 			}
 		}
+	}
+
+	// the zones of the PsiZone mod (if it is loaded): list on the «ПСИ-ЗОНЫ» tab of «Куратор»
+	protected void FillPsiZones(KPK_View view)
+	{
+#ifdef PSIZONE
+		view.PsiZoneMod = PsiZoneApi.IsRunning();
+		array<ref PsiZoneApiZone> zones = new array<ref PsiZoneApiZone>();
+		PsiZoneApi.GetZones(zones);
+		foreach (PsiZoneApiZone z : zones)
+		{
+			KPK_PsiZoneView v = new KPK_PsiZoneView();
+			v.Id = z.Id;
+			v.Name = z.Name;
+			v.X = z.Position[0];
+			v.Z = z.Position[2];
+			v.Radius = z.Radius;
+			v.CurrentRadius = z.CurrentRadius;
+			v.Strength = z.Strength;
+			v.Enabled = z.Enabled;
+			v.Phantoms = z.Phantoms;
+			v.Temporary = z.Temporary;
+			v.SecondsLeft = z.SecondsLeft;
+			v.InsideCount = z.PlayerNames.Count();
+			string inside = "";
+			for (int i = 0; i < z.PlayerNames.Count(); i++)
+			{
+				if (i > 0)
+					inside += ", ";
+				inside += z.PlayerNames[i] + " " + Math.Round(z.PlayerLevels[i]).ToString() + "%";
+			}
+			v.Inside = inside;
+			view.PsiZones.Insert(v);
+			if (view.PsiZones.Count() >= 100)
+				break;
+		}
+#endif
 	}
 
 	protected string InspectInfo(string steamId, KPK_Account acc)
