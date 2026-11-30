@@ -112,6 +112,14 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		BuildFactions();
 		BuildTasks();
 		ShowTab(TAB_PLAYERS);
+		// a list that was not created (layout missing in the PBO) would break every update
+		if (!m_PlayerList || !m_FactionList || !m_MemberList || !m_TaskList)
+		{
+			Print("[KPK] !!! KPK Admin: list widgets not created (KPK/gui/layouts/kpkvpp_list.layout missing in the PBO?)");
+			if (m_Status)
+				m_Status.SetText("Ошибка: нет KPK/gui/layouts/kpkvpp_list.layout в PBO, пересоберите мод");
+			return;
+		}
 		m_Init = true;
 	}
 
