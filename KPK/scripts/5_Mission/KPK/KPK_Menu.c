@@ -2451,6 +2451,89 @@ class KPK_Menu extends UIScriptedMenu
 			RedrawMapMarks();
 	}
 
+	protected Widget BuildContacts()
+	{
+		Widget page = Content();
+		Widget left = KPK_UI.Card(page, 0, 0, 0.42, 1, "КОНТАКТЫ");
+		m_ContactList = new KPK_List(left, 0.04, 0.06, 0.92, 0.7, 9, "— контактов нет —");
+		m_Lists.Insert(m_ContactList);
+		KPK_UI.Text(left, "Дать свой контакт (позывной):", 0.04, 0.775, 0.92, 0.045, 13, KPK_UI.C_DIM);
+		m_ContactName = AddEdit(KPK_UI.Edit(left, 0.04, 0.825, 0.92, 0.06));
+		AddButton(left, B_K_ADD, "ДАТЬ КОНТАКТ", 0.04, 0.91, 0.45, 0.06);
+		AddButton(left, B_K_DEL, "УДАЛИТЬ", 0.51, 0.91, 0.45, 0.06);
+
+		Widget right = KPK_UI.Card(page, 0.44, 0, 0.56, 1, "СВЕДЕНИЯ");
+		m_ContactText = KPK_UI.MText(right, 0.04, 0.08, 0.92, 0.58, 15, KPK_UI.C_TEXT);
+		AddButton(right, B_K_WRITE, "НАПИСАТЬ", 0.04, 0.7, 0.44, 0.07);
+		AddButton(right, B_K_PARTY, "В ГРУППУ", 0.52, 0.7, 0.44, 0.07);
+		MultilineTextWidget hint = KPK_UI.MText(right, 0.04, 0.8, 0.92, 0.18, 12, KPK_UI.C_DIM);
+		hint.SetText("Статус «в сети» виден у всех контактов.");
+		if (m_Theme.Glitch)
+			hint.Show(false);
+		return page;
+	}
+
+	protected KPK_ContactView SelectedContact()
+	{
+		KPK_View v = KPK_Client.s_View;
+		int i = m_ContactList.Selected();
+		if (!v || i < 0 || i >= v.Contacts.Count())
+			return null;
+		return v.Contacts[i];
+	}
+
+	protected void RefreshContacts()
+	{
+		if (!m_ContactList)
+			return;
+		KPK_View v = KPK_Client.s_View;
+		if (!v)
+			return;
+
+		array<string> names = new array<string>();
+		array<int> colors = new array<int>();
+		foreach (KPK_ContactView c : v.Contacts)
+		{
+			string row = c.Callsign;
+
+			if (c.Online)
+			{
+				row += "   · в сети";
+				colors.Insert(KPK_UI.C_ACCENT);
+			}
+			else
+				colors.Insert(KPK_UI.C_DIM);
+			names.Insert(row);
+		}
+		m_ContactList.Set(names, colors);
+
+		KPK_ContactView sel = SelectedContact();
+		if (!sel)
+		{
+			if (v.Contacts.Count() == 0)
+				m_ContactText.SetText("Список пуст.\n\nВпишите позывной сталкера слева и нажмите «ДОБАВИТЬ».");
+			else
+				m_ContactText.SetText("Выберите контакт из списка.");
+			return;
+		}
+		string text = sel.Callsign + "\n\n";
+		if (sel.Online)
+			text += "Статус:  в сети\n";
+		else
+			text += "Статус:  нет сигнала\n";
+		string faction = sel.Faction;
+		if (faction == "")
+			faction = "неизвестно";
+		text += "Группировка:  " + faction + "\n";
+		if (sel.LastSeen != "")
+			text += "Последний вход:  " + sel.LastSeen + "\n";
+		if (sel.Mutual)
+			text += "\nКонтакт взаимный.";
+		else
+			text += "\nВас нет в его контактах.";
+		m_ContactText.SetText(text);
+	}
+
 	protected void SetStatus(string text)
 	{
 		m_Status = text;
