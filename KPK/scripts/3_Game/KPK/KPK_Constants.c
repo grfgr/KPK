@@ -46,7 +46,10 @@ enum KPK_AdminCmd
 	ADD_ADMIN = 1,   // S1 callsign
 	REMOVE_ADMIN,    // S1 callsign
 	INSPECT,         // S1 callsign, "" = back to the own KPK
-	PSI_REFRESH      // send the view again (fresh psi zones)
+	PSI_REFRESH,     // send the view again (fresh psi zones)
+	PSI_SET,         // I2 zone id, F1 radius, F2 strength (<= 0 keeps)
+	PSI_TOGGLE,      // I2 zone id, I3 = 1 on, 0 off
+	PSI_DELETE       // I2 zone id
 };
 
 // radio call of the brick (KPK_View.CallState)

@@ -1167,6 +1167,41 @@ class KPK_Server
 		}
 	}
 
+	// «ПСИ-ЗОНЫ» of «Куратор»: change / switch / delete a zone of the PsiZone mod
+	protected void HandlePsiZoneCmd(PlayerBase player, KPK_Account acc, KPK_Req req)
+	{
+		// PSIZONE_EDIT: a PsiZone build that can change zones (an older PsiZone only has PSIZONE)
+#ifdef PSIZONE_EDIT
+		string who = "KPK admin " + acc.Callsign + " (" + acc.SteamId + ")";
+		string err;
+		string done;
+		if (req.I1 == KPK_AdminCmd.PSI_SET)
+		{
+			err = PsiZoneApi.SetZone(req.I2, req.F1, req.F2, who);
+			done = "Зона #" + req.I2 + " изменена";
+		}
+		else if (req.I1 == KPK_AdminCmd.PSI_TOGGLE)
+		{
+			err = PsiZoneApi.SetEnabled(req.I2, req.I3 == 1, who);
+			if (req.I3 == 1)
+				done = "Зона #" + req.I2 + " включена";
+			else
+				done = "Зона #" + req.I2 + " выключена";
+		}
+		else
+		{
+			err = PsiZoneApi.RemoveZone(req.I2, who);
+			done = "Зона #" + req.I2 + " удалена";
+		}
+		if (err != "")
+			Msg(player, "Пси-зоны: " + err);
+		else
+			Msg(player, done);
+#else
+		Msg(player, "Правка зон требует новую версию мода PsiZone");
+#endif
+	}
+
 	// the zones of the PsiZone mod (if it is loaded): list on the «ПСИ-ЗОНЫ» tab of «Куратор»
 	protected void FillPsiZones(KPK_View view)
 	{
@@ -1184,6 +1219,12 @@ class KPK_Server
 			v.Radius = z.Radius;
 			v.CurrentRadius = z.CurrentRadius;
 			v.Strength = z.Strength;
+#ifdef PSIZONE_SHAPES
+			v.Shape = z.Shape;
+			v.Width = z.Width;
+			v.Length = z.Length;
+			v.Angle = z.Angle;
+#endif
 			v.Enabled = z.Enabled;
 			v.Phantoms = z.Phantoms;
 			v.Temporary = z.Temporary;
@@ -4119,6 +4160,11 @@ class KPK_Server
 				Print("[KPK] admin " + acc.SteamId + " views the KPK of " + targetId);
 				break;
 			}
+			case KPK_AdminCmd.PSI_SET:
+			case KPK_AdminCmd.PSI_TOGGLE:
+			case KPK_AdminCmd.PSI_DELETE:
+				HandlePsiZoneCmd(player, acc, req);
+				break;
 		}
 		SendView(player);
 	}

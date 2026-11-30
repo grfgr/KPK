@@ -97,6 +97,9 @@ class KPK_Menu extends UIScriptedMenu
 	static const int B_Z_ALL = 1100;      // psi zones: show all on the map
 	static const int B_Z_ONE = 1101;      // psi zones: show the selected one
 	static const int B_Z_RELOAD = 1102;   // psi zones: ask the server again
+	static const int B_Z_APPLY = 1103;    // psi zones: new radius / strength of the selected zone
+	static const int B_Z_TOGGLE = 1104;   // psi zones: switch the selected zone on / off
+	static const int B_Z_DEL = 1105;      // psi zones: delete the selected zone (press twice)
 
 	protected ref array<ref KPK_Button> m_Buttons;
 	protected ref array<ref KPK_Button> m_Tabs;
@@ -185,6 +188,10 @@ class KPK_Menu extends UIScriptedMenu
 	protected float m_PsiAge;                // seconds since the zones arrived (timers count down)
 	protected float m_PsiTick;
 	protected int m_PsiCount = -1;
+	protected EditBoxWidget m_PsiRadius;
+	protected EditBoxWidget m_PsiStrength;
+	protected int m_PsiEditId = -1;          // zone whose values are in the boxes
+	protected int m_PsiDelArm;               // zone id waiting for the second press of «УДАЛИТЬ»
 
 	// map
 	protected MapWidget m_Map;
@@ -1865,16 +1872,28 @@ class KPK_Menu extends UIScriptedMenu
 		m_MapInfo = KPK_UI.Text(mapBox, "", 0.02, 0.94, 0.96, 0.05, 13, KPK_UI.C_ACCENT);
 
 		Widget side = KPK_UI.Card(page, 0.615, 0, 0.385, 1, "ПСИ-ЗОНЫ");
-		m_PsiList = new KPK_List(side, 0.04, 0.08, 0.92, 0.42, 7, "— пси-зон нет —");
+		m_PsiList = new KPK_List(side, 0.04, 0.08, 0.92, 0.31, 5, "— пси-зон нет —");
 		m_PsiList.SetWrap(true);
 		m_Lists.Insert(m_PsiList);
-		KPK_UI.Panel(side, 0.04, 0.515, 0.92, 0.002, KPK_UI.C_LINE);
-		m_PsiInfo = KPK_UI.MText(side, 0.04, 0.525, 0.92, 0.355, 12, KPK_UI.C_TEXT);
+		KPK_UI.Panel(side, 0.04, 0.4, 0.92, 0.002, KPK_UI.C_LINE);
+		m_PsiInfo = KPK_UI.MText(side, 0.04, 0.408, 0.92, 0.24, 12, KPK_UI.C_TEXT);
+
+		// editing the selected zone
+		KPK_UI.Panel(side, 0.04, 0.652, 0.92, 0.002, KPK_UI.C_LINE);
+		KPK_UI.Text(side, "Радиус, м", 0.04, 0.658, 0.44, 0.03, 13, KPK_UI.C_DIM);
+		KPK_UI.Text(side, "Сила поля", 0.52, 0.658, 0.44, 0.03, 13, KPK_UI.C_DIM);
+		m_PsiRadius = AddEdit(KPK_UI.Edit(side, 0.04, 0.69, 0.44, 0.05));
+		m_PsiStrength = AddEdit(KPK_UI.Edit(side, 0.52, 0.69, 0.44, 0.05));
+		AddButton(side, B_Z_APPLY, "ПРИМЕНИТЬ", 0.04, 0.75, 0.45, 0.045);
+		AddButton(side, B_Z_TOGGLE, "ВЫКЛЮЧИТЬ", 0.51, 0.75, 0.45, 0.045);
+		AddButton(side, B_Z_DEL, "УДАЛИТЬ ЗОНУ", 0.04, 0.803, 0.92, 0.045);
 
 		AddButton(side, B_Z_ONE, "К ЗОНЕ", 0.04, 0.89, 0.45, 0.045);
 		AddButton(side, B_Z_ALL, "ВСЕ ЗОНЫ", 0.51, 0.89, 0.45, 0.045);
 		AddButton(side, B_Z_RELOAD, "ОБНОВИТЬ", 0.04, 0.943, 0.92, 0.045);
 
+		m_PsiEditId = -1;
+		m_PsiDelArm = 0;
 		m_PsiCount = -1;
 		m_PsiTick = 0;
 		// fresh data every time the tab is opened
@@ -1922,6 +1941,72 @@ class KPK_Menu extends UIScriptedMenu
 		return (Math.Round(st * 100) / 100.0).ToString();
 	}
 
+	protected string PsiSize(KPK_PsiZoneView z)
+	{
+		if (z.Shape == 1)
+			return "прямоуг. " + Math.Round(z.Width).ToString() + "×" + Math.Round(z.Length).ToString() + " м";
+		if (z.Shape == 2)
+			return "овал " + Math.Round(z.Width).ToString() + "×" + Math.Round(z.Length).ToString() + " м";
+		return "R " + Math.Round(z.Radius).ToString() + " м";
+	}
+
+	// points of the zone's outline on the map (n of them)
+	protected void PsiOutline(KPK_PsiZoneView z, int n, array<vector> pts)
+	{
+		float a = z.Angle * Math.DEG2RAD;
+		float ca = Math.Cos(a);
+		float sa = Math.Sin(a);
+		for (int k = 0; k < n; k++)
+		{
+			float lx;
+			float lz;
+			float t = k;
+			t = t / n;
+			if (z.Shape == 1)
+			{
+				// along the four sides of the rectangle
+				float hw = z.Width * 0.5;
+				float hl = z.Length * 0.5;
+				float per = 2 * (z.Width + z.Length);
+				float d = t * per;
+				if (d < z.Width)
+				{
+					lx = -hw + d;
+					lz = hl;
+				}
+				else if (d < z.Width + z.Length)
+				{
+					lx = hw;
+					lz = hl - (d - z.Width);
+				}
+				else if (d < 2 * z.Width + z.Length)
+				{
+					lx = hw - (d - z.Width - z.Length);
+					lz = -hl;
+				}
+				else
+				{
+					lx = -hw;
+					lz = -hl + (d - 2 * z.Width - z.Length);
+				}
+			}
+			else if (z.Shape == 2)
+			{
+				lx = Math.Cos(Math.PI2 * t) * z.Width * 0.5;
+				lz = Math.Sin(Math.PI2 * t) * z.Length * 0.5;
+			}
+			else
+			{
+				pts.Insert(Vector(z.X + Math.Cos(Math.PI2 * t) * z.Radius, 0, z.Z + Math.Sin(Math.PI2 * t) * z.Radius));
+				continue;
+			}
+			// local (across, along) -> world; the inverse of the rotation PsiZone uses
+			float wx = lx * ca + lz * sa;
+			float wz = -lx * sa + lz * ca;
+			pts.Insert(Vector(z.X + wx, 0, z.Z + wz));
+		}
+	}
+
 	protected int PsiColor(KPK_PsiZoneView z)
 	{
 		if (!z.Enabled)
@@ -1941,7 +2026,7 @@ class KPK_Menu extends UIScriptedMenu
 		array<int> colors = new array<int>();
 		foreach (KPK_PsiZoneView z : zones)
 		{
-			string row = "#" + z.Id.ToString() + " " + z.Name + "  ·  сила " + PsiStrength(z.Strength) + "  ·  R " + Math.Round(z.Radius).ToString() + " м";
+			string row = "#" + z.Id.ToString() + " " + z.Name + "  ·  сила " + PsiStrength(z.Strength) + "  ·  " + PsiSize(z);
 			int left = PsiLeft(z);
 			if (left >= 0)
 				row += "  ·  " + PsiTime(left);
@@ -1959,6 +2044,7 @@ class KPK_Menu extends UIScriptedMenu
 			m_PsiSel = -1;
 		if (m_PsiSel >= 0)
 			m_PsiList.Select(m_PsiSel);
+		RefreshPsiEdit(zones);
 
 		if (m_PsiInfo)
 		{
@@ -1972,9 +2058,11 @@ class KPK_Menu extends UIScriptedMenu
 				KPK_PsiZoneView s = zones[m_PsiSel];
 				info = "#" + s.Id.ToString() + " «" + s.Name + "»\n";
 				info += "Сила поля: " + PsiStrength(s.Strength) + "\n";
-				info += "Радиус: " + Math.Round(s.Radius).ToString() + " м";
+				info += "Размер: " + PsiSize(s);
+				if (s.Shape != 0)
+					info += ", поворот " + Math.Round(s.Angle).ToString() + "°";
 				if (s.CurrentRadius < s.Radius - 0.5)
-					info += " (растёт: " + Math.Round(s.CurrentRadius).ToString() + " м)";
+					info += " (растёт)";
 				info += "\nКвадрат " + KPK_UI.Grid(s.X, s.Z) + "  (X " + Math.Round(s.X).ToString() + ", Z " + Math.Round(s.Z).ToString() + ")\n";
 				if (s.Temporary)
 					info += "Временная";
@@ -2000,6 +2088,136 @@ class KPK_Menu extends UIScriptedMenu
 			m_PsiInfo.SetText(info);
 		}
 		RedrawPsiMarks();
+	}
+
+	// the boxes take the values of a newly selected zone (typing is not overwritten every second)
+	protected void RefreshPsiEdit(array<ref KPK_PsiZoneView> zones)
+	{
+		KPK_PsiZoneView z;
+		if (m_PsiSel >= 0 && m_PsiSel < zones.Count())
+			z = zones[m_PsiSel];
+		int id = -1;
+		if (z)
+			id = z.Id;
+		if (id != m_PsiEditId)
+		{
+			m_PsiEditId = id;
+			string r = "";
+			string st = "";
+			if (z)
+			{
+				r = Math.Round(z.Radius).ToString();
+				st = PsiStrength(z.Strength);
+			}
+			if (m_PsiRadius)
+				m_PsiRadius.SetText(r);
+			if (m_PsiStrength)
+				m_PsiStrength.SetText(st);
+			DisarmPsiDelete();
+		}
+		KPK_Button toggle = m_ById.Get(B_Z_TOGGLE);
+		if (toggle)
+		{
+			if (z && !z.Enabled)
+				toggle.SetText("ВКЛЮЧИТЬ");
+			else
+				toggle.SetText("ВЫКЛЮЧИТЬ");
+		}
+		bool has = z != null;
+		array<int> ids = {B_Z_APPLY, B_Z_TOGGLE, B_Z_DEL, B_Z_ONE};
+		foreach (int bid : ids)
+		{
+			KPK_Button b = m_ById.Get(bid);
+			if (b)
+				b.SetEnabled(has);
+		}
+	}
+
+	protected KPK_PsiZoneView SelectedPsi()
+	{
+		array<ref KPK_PsiZoneView> zones = PsiZones();
+		if (m_PsiSel < 0 || m_PsiSel >= zones.Count())
+			return null;
+		return zones[m_PsiSel];
+	}
+
+	protected void PsiApply()
+	{
+		KPK_PsiZoneView z = SelectedPsi();
+		if (!z)
+		{
+			SetStatus("Сначала выберите зону в списке.");
+			return;
+		}
+		string rt = m_PsiRadius.GetText();
+		string stt = m_PsiStrength.GetText();
+		rt.Replace(",", ".");
+		stt.Replace(",", ".");
+		float radius = rt.Trim().ToFloat();
+		float strength = stt.Trim().ToFloat();
+		if (radius <= 0 && strength <= 0)
+		{
+			SetStatus("Впишите радиус (метры) и/или силу поля (например 1.5).");
+			return;
+		}
+		KPK_Req req = new KPK_Req();
+		req.I1 = KPK_AdminCmd.PSI_SET;
+		req.I2 = z.Id;
+		req.F1 = radius;
+		req.F2 = strength;
+		KPK_Client.Send(KPK_C.ADMIN, req);
+		SetStatus("Зона #" + z.Id + ": изменения отправлены...");
+	}
+
+	protected void PsiToggle()
+	{
+		KPK_PsiZoneView z = SelectedPsi();
+		if (!z)
+		{
+			SetStatus("Сначала выберите зону в списке.");
+			return;
+		}
+		KPK_Req req = new KPK_Req();
+		req.I1 = KPK_AdminCmd.PSI_TOGGLE;
+		req.I2 = z.Id;
+		if (!z.Enabled)
+			req.I3 = 1;
+		KPK_Client.Send(KPK_C.ADMIN, req);
+	}
+
+	// the first press asks, the second deletes
+	protected void PsiDelete()
+	{
+		KPK_PsiZoneView z = SelectedPsi();
+		if (!z)
+		{
+			SetStatus("Сначала выберите зону в списке.");
+			return;
+		}
+		KPK_Button del = m_ById.Get(B_Z_DEL);
+		if (m_PsiDelArm != z.Id)
+		{
+			m_PsiDelArm = z.Id;
+			if (del)
+				del.SetText("ТОЧНО #" + z.Id + "?");
+			SetStatus("Удалить зону #" + z.Id + " «" + z.Name + "»? Нажмите ещё раз.");
+			return;
+		}
+		DisarmPsiDelete();
+		KPK_Req req = new KPK_Req();
+		req.I1 = KPK_AdminCmd.PSI_DELETE;
+		req.I2 = z.Id;
+		KPK_Client.Send(KPK_C.ADMIN, req);
+		m_PsiSel = -1;
+		SetStatus("Зона #" + z.Id + ": удаление отправлено...");
+	}
+
+	protected void DisarmPsiDelete()
+	{
+		m_PsiDelArm = 0;
+		KPK_Button del = m_ById.Get(B_Z_DEL);
+		if (del)
+			del.SetText("УДАЛИТЬ ЗОНУ");
 	}
 
 	// once a second: timers; new data from the server resets the age
@@ -2055,13 +2273,12 @@ class KPK_Menu extends UIScriptedMenu
 			int color = PsiColor(z);
 			if (m_PsiSel >= 0 && m_PsiSel != i)
 				color = (color & 0x00FFFFFF) | 0x80000000;
-			// more dots on a bigger ring, 24..72
-			int n = Math.Clamp(Math.Round(z.Radius / 8), 24, 72);
-			for (int k = 0; k < n; k++)
-			{
-				float a = Math.PI2 * k / n;
-				m_Map.AddUserMark(Vector(z.X + Math.Cos(a) * z.Radius, 0, z.Z + Math.Sin(a) * z.Radius), "", color, dot);
-			}
+			// more dots on a bigger outline, 24..80
+			int n = Math.Clamp(Math.Round(z.Radius / 8), 24, 80);
+			array<vector> ring = new array<vector>();
+			PsiOutline(z, n, ring);
+			foreach (vector rp : ring)
+				m_Map.AddUserMark(rp, "", color, dot);
 			string label = "#" + z.Id.ToString() + " " + z.Name;
 			int left = PsiLeft(z);
 			if (left >= 0)
@@ -3326,8 +3543,9 @@ class KPK_Menu extends UIScriptedMenu
 
 	void OnView()
 	{
-		// fresh zone timers came with the view
+		// fresh zone timers came with the view; the edit boxes take the confirmed values
 		m_PsiAge = 0;
+		m_PsiEditId = -1;
 		if (m_Booting)
 			return;
 		KPK_View v = KPK_Client.s_View;
@@ -3805,6 +4023,21 @@ class KPK_Menu extends UIScriptedMenu
 		if (id == B_Z_ONE)
 		{
 			FitPsiZone();
+			return;
+		}
+		if (id == B_Z_APPLY)
+		{
+			PsiApply();
+			return;
+		}
+		if (id == B_Z_TOGGLE)
+		{
+			PsiToggle();
+			return;
+		}
+		if (id == B_Z_DEL)
+		{
+			PsiDelete();
 			return;
 		}
 		if (id == B_Z_RELOAD)
