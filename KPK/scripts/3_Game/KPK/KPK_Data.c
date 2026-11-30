@@ -404,28 +404,6 @@ class KPK_PlayerEntry
 	string Faction;
 };
 
-// a psi zone of the PsiZone mod, admin KPK «Куратор» only
-class KPK_PsiZoneView
-{
-	int Id;
-	string Name;
-	float X;
-	float Z;
-	float Radius;
-	float CurrentRadius;   // smaller while a fresh zone grows
-	float Strength;
-	int ZoneShape;             // 0 circle (Radius), 1 rectangle, 2 oval (Width x Length, Angle = compass heading)
-	float Width;
-	float Length;
-	float Angle;
-	bool Enabled;
-	bool Phantoms;
-	bool Temporary;        // created by a command: gone after a restart
-	int SecondsLeft = -1;  // timer of the zone, -1 = none (counted down on the client)
-	string Inside;         // players inside with their psi level: "Вася 45%, Петя 12%"
-	int InsideCount;
-};
-
 class KPK_View
 {
 	// account state
@@ -484,13 +462,10 @@ class KPK_View
 	ref array<ref KPK_PlayerEntry> Players;   // every registered player, online first
 	string Inspect;                           // callsign of the player whose KPK is being viewed, "" = own
 	string InspectInfo;                       // a short summary of that player (groups, role, counts)
-	bool PsiZoneMod;                          // the PsiZone mod runs on the server
-	ref array<ref KPK_PsiZoneView> PsiZones;  // its zones
 
 	void KPK_View()
 	{
 		Players = new array<ref KPK_PlayerEntry>();
-		PsiZones = new array<ref KPK_PsiZoneView>();
 		Stats = new KPK_Stats();
 		Vitals = new KPK_Vitals();
 		Reputation = new array<ref KPK_RepView>();

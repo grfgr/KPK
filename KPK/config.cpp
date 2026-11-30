@@ -5,7 +5,7 @@ class CfgPatches
 		units[] = {"KPK_Device", "KPK_Admin", "KPK_Stalker", "KPK_Military", "KPK_Monolith", "KPK_Science", "KPK_Broken"};
 		weapons[] = {};
 		requiredVersion = 0.1;
-		requiredAddons[] = {"DZ_Data", "DZ_Scripts", "DZ_Gear_Navigation", "DZ_Radio"};
+		requiredAddons[] = {"DZ_Data", "DZ_Scripts", "DZ_Gear_Navigation", "DZ_Radio", "DZM_VPPAdminToolsScripts"};
 	};
 };
 

@@ -1144,7 +1144,6 @@ class KPK_Server
 	// admin KPK: every registered player (online first) with faction and admin mark
 	protected void FillAdmin(KPK_View view, string adminId)
 	{
-		FillPsiZones(view);
 		map<string, PlayerBase> online = OnlinePlayers();
 		for (int pass = 0; pass < 2; pass++)
 		{
@@ -1156,7 +1155,7 @@ class KPK_Server
 				KPK_PlayerEntry pe = new KPK_PlayerEntry();
 				pe.Callsign = e.Callsign;
 				pe.Online = on;
-				pe.Admin = m_Settings.IsAdmin(e.SteamId);
+				pe.Admin = IsAdminId(e.SteamId);
 				KPK_Faction pf = FactionOf(e.SteamId);
 				if (pf)
 					pe.Faction = pf.Name;
@@ -1165,84 +1164,6 @@ class KPK_Server
 					return;
 			}
 		}
-	}
-
-	// «ПСИ-ЗОНЫ» of «Куратор»: change / switch / delete a zone of the PsiZone mod
-	protected void HandlePsiZoneCmd(PlayerBase player, KPK_Account acc, KPK_Req req)
-	{
-		// PSIZONE_EDIT: a PsiZone build that can change zones (an older PsiZone only has PSIZONE)
-#ifdef PSIZONE_EDIT
-		string who = "KPK admin " + acc.Callsign + " (" + acc.SteamId + ")";
-		string err;
-		string done;
-		if (req.I1 == KPK_AdminCmd.PSI_SET)
-		{
-			err = PsiZoneApi.SetZone(req.I2, req.F1, req.F2, who);
-			done = "Зона #" + req.I2 + " изменена";
-		}
-		else if (req.I1 == KPK_AdminCmd.PSI_TOGGLE)
-		{
-			err = PsiZoneApi.SetEnabled(req.I2, req.I3 == 1, who);
-			if (req.I3 == 1)
-				done = "Зона #" + req.I2 + " включена";
-			else
-				done = "Зона #" + req.I2 + " выключена";
-		}
-		else
-		{
-			err = PsiZoneApi.RemoveZone(req.I2, who);
-			done = "Зона #" + req.I2 + " удалена";
-		}
-		if (err != "")
-			Msg(player, "Пси-зоны: " + err);
-		else
-			Msg(player, done);
-#else
-		Msg(player, "Правка зон требует новую версию мода PsiZone");
-#endif
-	}
-
-	// the zones of the PsiZone mod (if it is loaded): list on the «ПСИ-ЗОНЫ» tab of «Куратор»
-	protected void FillPsiZones(KPK_View view)
-	{
-#ifdef PSIZONE
-		view.PsiZoneMod = PsiZoneApi.IsRunning();
-		array<ref PsiZoneApiZone> zones = new array<ref PsiZoneApiZone>();
-		PsiZoneApi.GetZones(zones);
-		foreach (PsiZoneApiZone z : zones)
-		{
-			KPK_PsiZoneView v = new KPK_PsiZoneView();
-			v.Id = z.Id;
-			v.Name = z.Name;
-			v.X = z.Position[0];
-			v.Z = z.Position[2];
-			v.Radius = z.Radius;
-			v.CurrentRadius = z.CurrentRadius;
-			v.Strength = z.Strength;
-#ifdef PSIZONE_SHAPES
-			v.ZoneShape = z.ZoneShape;
-			v.Width = z.Width;
-			v.Length = z.Length;
-			v.Angle = z.Angle;
-#endif
-			v.Enabled = z.Enabled;
-			v.Phantoms = z.Phantoms;
-			v.Temporary = z.Temporary;
-			v.SecondsLeft = z.SecondsLeft;
-			v.InsideCount = z.PlayerNames.Count();
-			string inside = "";
-			for (int i = 0; i < z.PlayerNames.Count(); i++)
-			{
-				if (i > 0)
-					inside += ", ";
-				inside += z.PlayerNames[i] + " " + Math.Round(z.PlayerLevels[i]).ToString() + "%";
-			}
-			v.Inside = inside;
-			view.PsiZones.Insert(v);
-			if (view.PsiZones.Count() >= 100)
-				break;
-		}
-#endif
 	}
 
 	protected string InspectInfo(string steamId, KPK_Account acc)
@@ -2045,7 +1966,7 @@ class KPK_Server
 		}
 		string name = KPK_Util.Clean(req.S1, 64);
 		// test subscriber for an admin alone on the server
-		if (m_Settings.TestCallEnabled && m_Settings.IsAdmin(acc.SteamId) && KPK_Util.Lower(name) == "тест")
+		if (m_Settings.TestCallEnabled && IsAdminId(acc.SteamId) && KPK_Util.Lower(name) == "тест")
 		{
 			StartTestCall(player, acc);
 			return;
@@ -2806,9 +2727,19 @@ class KPK_Server
 	}
 
 	// admin powers exist only in the admin KPK «Куратор», opened by an admin
+	// KPK admin = the VPPAdminTools permission KPK:Admin (super admins of VPP have it too)
+	static const string PERM_ADMIN = "KPK:Admin";
+
+	bool IsAdminId(string steamId)
+	{
+		if (steamId == "" || !GetPermissionManager())
+			return false;
+		return GetPermissionManager().VerifyPermission(steamId, PERM_ADMIN, "", false);
+	}
+
 	bool AdminHere(string steamId)
 	{
-		if (!m_Settings.IsAdmin(steamId) || !m_Open.Contains(steamId))
+		if (!IsAdminId(steamId) || !m_Open.Contains(steamId))
 			return false;
 		int model;
 		return m_OpenModel.Find(steamId, model) && model == KPK_Model.ADMIN;
@@ -2817,9 +2748,9 @@ class KPK_Server
 	bool MayUse(string steamId, int model)
 	{
 		if (model == KPK_Model.ADMIN)
-			return m_Settings.IsAdmin(steamId);
+			return IsAdminId(steamId);
 		// admins switch faction devices on safely (as ordinary users: the admin powers stay in «Куратор»)
-		if (m_Settings.AdminsBypassDeviceLock && m_Settings.IsAdmin(steamId))
+		if (m_Settings.AdminsBypassDeviceLock && IsAdminId(steamId))
 			return true;
 		string lockFaction = DeviceFaction(model);
 		if (lockFaction == "")
@@ -4102,43 +4033,10 @@ class KPK_Server
 		switch (req.I1)
 		{
 			case KPK_AdminCmd.ADD_ADMIN:
-			{
-				if (targetId == "")
-				{
-					Msg(player, "Игрок не найден: " + req.S1);
-					return;
-				}
-				m_Settings.AddAdmin(targetId);
-				Msg(player, CallsignOf(targetId) + " теперь администратор");
-				Print("[KPK] admin added by " + acc.SteamId + ": " + targetId);
-				PlayerBase added = FindOnline(targetId);
-				if (added)
-					Notify(added, "КПК", "Вам выданы права администратора: КПК-А «Куратор»");
-				break;
-			}
 			case KPK_AdminCmd.REMOVE_ADMIN:
-			{
-				if (targetId == "" || !m_Settings.IsAdmin(targetId))
-				{
-					Msg(player, "Это не администратор: " + req.S1);
-					return;
-				}
-				if (m_Settings.Admins.Count() <= 1)
-				{
-					Msg(player, "Нельзя снять последнего администратора");
-					return;
-				}
-				if (targetId == acc.SteamId)
-				{
-					Msg(player, "Себя снять нельзя: попросите другого администратора");
-					return;
-				}
-				m_Settings.RemoveAdmin(targetId);
-				m_Inspect.Remove(targetId);
-				Msg(player, CallsignOf(targetId) + " больше не администратор");
-				Print("[KPK] admin removed by " + acc.SteamId + ": " + targetId);
-				break;
-			}
+				// admins come from VPPAdminTools now
+				Msg(player, "Админы КПК назначаются в VPP: Permission Editor, право " + PERM_ADMIN);
+				return;
 			case KPK_AdminCmd.INSPECT:
 			{
 				if (req.S1 == "")
@@ -4160,11 +4058,7 @@ class KPK_Server
 				Print("[KPK] admin " + acc.SteamId + " views the KPK of " + targetId);
 				break;
 			}
-			case KPK_AdminCmd.PSI_SET:
-			case KPK_AdminCmd.PSI_TOGGLE:
-			case KPK_AdminCmd.PSI_DELETE:
-				HandlePsiZoneCmd(player, acc, req);
-				break;
+
 		}
 		SendView(player);
 	}
