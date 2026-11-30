@@ -16,7 +16,7 @@ class CfgMods
 		dir = "KPK";
 		name = "KPK";
 		credits = "";
-		author = "";
+		author = "ZloyDed.dll";
 		authorID = "0";
 		version = "0.1.0";
 		extra = 0;
