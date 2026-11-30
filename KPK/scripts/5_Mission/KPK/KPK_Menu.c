@@ -45,21 +45,6 @@ class KPK_Menu extends UIScriptedMenu
 	static const int B_F_DEPUTY = 404;
 	static const int B_F_LEADER = 405;
 	static const int B_F_MAP = 406;
-	static const int B_A_ENC_DESC = 420;
-	static const int B_A_ENC_LEADER = 421;
-	static const int B_A_ENC_MEMBERS = 422;
-	static const int B_A_ENC_LOC = 423;
-	static const int B_A_HIDDEN = 424;
-	static const int B_A_MATES = 425;
-	static const int B_A_COLOR = 426;
-	static const int B_A_LOC_TEXT = 427;
-	static const int B_A_LOC_ME = 428;
-	static const int B_A_DESC = 429;
-	static const int B_A_LEADER = 430;
-	static const int B_A_ADD = 431;
-	static const int B_A_CREATE = 432;
-	static const int B_A_REMOVE = 433;
-	static const int B_A_LOC_CLEAR = 434;
 	static const int B_N_NEW = 500;
 	static const int B_N_SAVE = 501;
 	static const int B_N_DEL = 502;
@@ -80,10 +65,6 @@ class KPK_Menu extends UIScriptedMenu
 	static const int B_K_PARTY = 703;
 	static const int CHAT_LINES = 11;
 	static const int B_R_CALL = 800;
-	static const int B_T_INSPECT = 900;
-	static const int B_T_SELF = 901;
-	static const int B_T_ADMIN_ADD = 902;
-	static const int B_T_ADMIN_DEL = 903;
 	static const int B_R_ANSWER = 801;
 	static const int B_R_END = 802;
 	static const int B_R_DIAL = 803;      // brick: call the selected contact
@@ -190,8 +171,6 @@ class KPK_Menu extends UIScriptedMenu
 	protected MultilineTextWidget m_FactionText;
 	protected EditBoxWidget m_FactionInviteName;
 	protected Widget m_FactionManage;
-	protected Widget m_AdminBox;
-	protected EditBoxWidget m_AdminText;
 	protected TextWidget m_ManageHint;
 	protected TextWidget m_FactionHint;
 	protected ref map<int, ref KPK_Button> m_ById;
@@ -236,9 +215,6 @@ class KPK_Menu extends UIScriptedMenu
 	protected int m_FitH;
 	protected int m_FitModel;
 	protected Widget m_Device;
-	protected ref KPK_List m_PlayerList;
-	protected EditBoxWidget m_AdminName;
-	protected MultilineTextWidget m_TermText;
 	protected EditBoxWidget m_ContactName;
 	protected MultilineTextWidget m_ContactText;
 
@@ -371,7 +347,7 @@ class KPK_Menu extends UIScriptedMenu
 		// must never be on the password box (the box appeared, the input inside it did not)
 		Widget loginPage = BuildLogin();
 		Widget bootPage = BuildBoot();
-		m_Admin = model == KPK_Model.ADMIN;
+		m_Admin = false;   // the admin KPK «Куратор» is gone (VPP «KPK Admin» window)
 		// the tab pages are built when first shown: the engine caps how many widgets may be created
 		// (and does not give them back at once when a window is destroyed). Building all eight pages up
 		// front ran into that cap: empty fields, missing buttons. Pages live in a host under the screen
@@ -422,9 +398,6 @@ class KPK_Menu extends UIScriptedMenu
 				break;
 			case KPK_Model.SCIENCE:
 				art = "kpk_ui_nii"; aspect = 2.0; su = 0.22051; sv = 0.19430; sw = 0.59730; sh = 0.65590;
-				break;
-			case KPK_Model.ADMIN:
-				art = "kpk_ui_admin"; aspect = 2.0; su = 0.15244; sv = 0.12195; sw = 0.59146; sh = 0.64634;
 				break;
 			case KPK_Model.MONOLITH:
 				art = "kpk_ui_mono"; aspect = 2.0; su = 0.18821; sv = 0.15213; sw = 0.56682; sh = 0.70821;
@@ -644,10 +617,7 @@ class KPK_Menu extends UIScriptedMenu
 		switch (page)
 		{
 			case P_PROFILE:
-				if (m_Admin)
-					built = BuildAdmin();
-				else
-					built = BuildProfile();
+				built = BuildProfile();
 				break;
 			case P_MAP: built = BuildMap(); break;
 			case P_PARTY: built = BuildParty(); break;
@@ -1635,31 +1605,6 @@ class KPK_Menu extends UIScriptedMenu
 		AddButton(m_FactionManage, B_F_INVITE, "ПРИНЯТЬ В РЯДЫ", 0.46, 0.62, 0.25, 0.3);
 		AddButton(m_FactionManage, B_F_LEAVE, "ПОКИНУТЬ", 0.74, 0.62, 0.24, 0.3);
 
-		// admin: settings of the selected faction
-		m_AdminBox = KPK_UI.Card(page, 0, 0.79, 1, 0.21, "АДМИНИСТРАТОР · ВЫБРАННАЯ ГРУППИРОВКА", 0.19);
-		float bw = 0.118;
-		float gap = 0.006;
-		AddButton(m_AdminBox, B_A_ENC_DESC, "", 0.01, 0.2, bw, 0.22);
-		AddButton(m_AdminBox, B_A_ENC_LEADER, "", 0.01 + (bw + gap), 0.2, bw, 0.22);
-		AddButton(m_AdminBox, B_A_ENC_MEMBERS, "", 0.01 + (bw + gap) * 2, 0.2, bw, 0.22);
-		AddButton(m_AdminBox, B_A_ENC_LOC, "", 0.01 + (bw + gap) * 3, 0.2, bw, 0.22);
-		AddButton(m_AdminBox, B_A_HIDDEN, "", 0.01 + (bw + gap) * 4, 0.2, bw, 0.22);
-		AddButton(m_AdminBox, B_A_MATES, "", 0.01 + (bw + gap) * 5, 0.2, bw, 0.22);
-		AddButton(m_AdminBox, B_A_COLOR, "ЦВЕТ >", 0.01 + (bw + gap) * 6, 0.2, bw, 0.22);
-		AddButton(m_AdminBox, B_A_REMOVE, "УДАЛИТЬ", 0.01 + (bw + gap) * 7, 0.2, bw, 0.22);
-
-		// one text field: place, description or the name of a new faction
-		KPK_UI.Text(m_AdminBox, "Текст:", 0.01, 0.48, 0.05, 0.22, 12, KPK_UI.C_DIM);
-		m_AdminText = AddEdit(KPK_UI.Edit(m_AdminBox, 0.06, 0.48, 0.432, 0.22));
-		AddButton(m_AdminBox, B_A_LOC_TEXT, "ТЕКСТ -> МЕСТО", 0.5, 0.48, 0.16, 0.22);
-		AddButton(m_AdminBox, B_A_DESC, "ТЕКСТ -> ОПИСАНИЕ", 0.665, 0.48, 0.16, 0.22);
-		AddButton(m_AdminBox, B_A_CREATE, "НОВАЯ ГРУППИРОВКА", 0.83, 0.48, 0.16, 0.22);
-
-		KPK_UI.Text(m_AdminBox, "Точка на карте:", 0.01, 0.75, 0.12, 0.22, 12, KPK_UI.C_DIM);
-		AddButton(m_AdminBox, B_A_LOC_ME, "ГДЕ Я СТОЮ", 0.13, 0.75, 0.15, 0.22);
-		AddButton(m_AdminBox, B_A_LOC_CLEAR, "УБРАТЬ С КАРТЫ", 0.29, 0.75, 0.15, 0.22);
-		MultilineTextWidget ah = KPK_UI.MText(m_AdminBox, 0.46, 0.72, 0.53, 0.28, 11, KPK_UI.C_DIM);
-		ah.SetText("Зачислить игрока — поле «УПРАВЛЕНИЕ СОСТАВОМ» (позывной или Steam64 ID). Звания — выберите бойца в «Составе».");
 		return page;
 	}
 
@@ -1756,7 +1701,6 @@ class KPK_Menu extends UIScriptedMenu
 			m_FactionText.SetText("Выберите группировку из списка.");
 			m_MemberList.Set(new array<string>());
 			m_FactionManage.Show(false);
-			m_AdminBox.Show(v && v.IsAdmin);
 			return;
 		}
 
@@ -1836,52 +1780,6 @@ class KPK_Menu extends UIScriptedMenu
 			m_ById.Get(B_F_INVITE).SetText("ПРИНЯТЬ В РЯДЫ");
 		m_ById.Get(B_F_LEAVE).Show(mine);
 		m_ById.Get(B_F_MAP).SetEnabled(f.HasLocationPos && !f.LocationEnc);
-
-		m_AdminBox.Show(v.IsAdmin);
-		if (v.IsAdmin)
-		{
-			AdminToggle(B_A_ENC_DESC, "ОПИС.", f.FlagDescription, "ШИФР", "ОТКР");
-			AdminToggle(B_A_ENC_LEADER, "ЛИДЕР", f.FlagLeader, "ШИФР", "ОТКР");
-			AdminToggle(B_A_ENC_MEMBERS, "СОСТАВ", f.FlagMembers, "ШИФР", "ОТКР");
-			AdminToggle(B_A_ENC_LOC, "МЕСТО", f.FlagLocation, "ШИФР", "ОТКР");
-			AdminToggle(B_A_HIDDEN, "ВИДНА", !f.Hidden, "ДА", "НЕТ");
-			AdminToggle(B_A_MATES, "МЕТКИ", f.ShowMatesInWorld, "ВКЛ", "ВЫКЛ");
-			m_ById.Get(B_A_COLOR).SetTextColor(f.Color);
-			if (m_ConfirmRemove == f.Id)
-				m_ById.Get(B_A_REMOVE).SetText("ТОЧНО УДАЛИТЬ?");
-			else
-				m_ById.Get(B_A_REMOVE).SetText("УДАЛИТЬ");
-		}
-	}
-
-	// a toggle of the admin box: "СОСТАВ: ШИФР", lit while on
-	protected void AdminToggle(int id, string name, bool on, string onText, string offText)
-	{
-		KPK_Button b = m_ById.Get(id);
-		if (!b)
-			return;
-		if (on)
-			b.SetText(name + ": " + onText);
-		else
-			b.SetText(name + ": " + offText);
-		b.SetActive(on);
-	}
-
-	protected void Admin(int op, string text = "", int arg = 0)
-	{
-		KPK_FactionView f = SelectedFaction();
-		KPK_Req req = new KPK_Req();
-		req.I1 = op;
-		req.I2 = arg;
-		req.S2 = text;
-		if (f)
-			req.S1 = f.Id;
-		if (op != KPK_AdminOp.CREATE && !f)
-		{
-			SetStatus("Выберите группировку");
-			return;
-		}
-		KPK_Client.Send(KPK_C.ADMIN_FACTION, req);
 	}
 
 	// faction id for admin actions on someone else's faction
@@ -2461,179 +2359,6 @@ class KPK_Menu extends UIScriptedMenu
 
 	// =================================================================== contacts
 
-	// =================================================================== admin terminal («Куратор»)
-
-	protected Widget BuildAdmin()
-	{
-		Widget page = Content();
-		Widget left = KPK_UI.Card(page, 0, 0, 0.42, 1, "ИГРОКИ СЕТИ");
-		m_PlayerList = new KPK_List(left, 0.04, 0.06, 0.92, 0.62, 9, "— игроков нет —");
-		m_Lists.Insert(m_PlayerList);
-		KPK_UI.Text(left, "Позывной или Steam ID", 0.04, 0.695, 0.9, 0.045, 13, KPK_UI.C_DIM);
-		m_AdminName = AddEdit(KPK_UI.Edit(left, 0.04, 0.745, 0.92, 0.06));
-		AddButton(left, B_T_INSPECT, "СМОТРЕТЬ КПК", 0.04, 0.83, 0.45, 0.06);
-		AddButton(left, B_T_SELF, "СВОЙ КПК", 0.51, 0.83, 0.45, 0.06);
-		AddButton(left, B_T_ADMIN_ADD, "+ АДМИН", 0.04, 0.91, 0.45, 0.06);
-		AddButton(left, B_T_ADMIN_DEL, "- АДМИН", 0.51, 0.91, 0.45, 0.06);
-
-		Widget right = KPK_UI.Card(page, 0.44, 0, 0.56, 1, "СВЕДЕНИЯ");
-		m_TermText = KPK_UI.MText(right, 0.04, 0.08, 0.92, 0.88, 15, KPK_UI.C_TEXT);
-		return page;
-	}
-
-	protected KPK_PlayerEntry SelectedPlayer()
-	{
-		KPK_View v = KPK_Client.s_View;
-		if (!v || !m_PlayerList)
-			return null;
-		int i = m_PlayerList.Selected();
-		if (i < 0 || i >= v.Players.Count())
-			return null;
-		return v.Players[i];
-	}
-
-	protected void RefreshAdmin()
-	{
-		KPK_View v = KPK_Client.s_View;
-		if (!v || !m_PlayerList || !m_TermText)
-			return;
-		array<string> names = new array<string>();
-		array<int> colors = new array<int>();
-		int online = 0;
-		foreach (KPK_PlayerEntry pe : v.Players)
-		{
-			string row = pe.Callsign;
-			if (pe.Admin)
-				row += "  [А]";
-			if (pe.Faction != "")
-				row += "  · " + pe.Faction;
-			names.Insert(row);
-			if (pe.Online)
-			{
-				online++;
-				colors.Insert(KPK_UI.C_ACCENT);
-			}
-			else
-				colors.Insert(KPK_UI.C_DIM);
-		}
-		m_PlayerList.Set(names, colors);
-
-		string text = "";
-		if (!v.IsAdmin)
-			text = "Нет прав администратора.\n";
-		if (v.Inspect != "")
-		{
-			text += "ПРОСМОТР КПК (только чтение)\n" + v.InspectInfo + "\n\n";
-			text += "Вкладки «Карта», «Группа», «Группировки», «Задания», «Заметки», «Чат» и «Контакты» показывают его КПК.\n";
-			text += "Кнопка «СВОЙ КПК» возвращает к вашему.\n\n";
-		}
-		else
-		{
-			text += "Администратор: " + v.Callsign + "\n";
-			text += "Игроков в сети: " + online.ToString() + " из " + v.Players.Count().ToString() + "\n\n";
-		}
-		KPK_PlayerEntry sel = SelectedPlayer();
-		if (sel)
-		{
-			text += "Выбран: " + sel.Callsign;
-			if (sel.Online)
-				text += "  · в сети";
-			else
-				text += "  · не в сети";
-			if (sel.Admin)
-				text += "  · администратор";
-			if (sel.Faction != "")
-				text += "\nГруппировка: " + sel.Faction;
-			text += "\n\n";
-		}
-		text += "Группировки: состав, лидер, шифрование — во вкладке «Группировки» (панель администратора).\n";
-		text += "[А] — администратор. Добавленный админ может пользоваться «Куратором».";
-		m_TermText.SetText(text);
-	}
-
-	protected Widget BuildContacts()
-	{
-		Widget page = Content();
-		Widget left = KPK_UI.Card(page, 0, 0, 0.42, 1, "КОНТАКТЫ");
-		m_ContactList = new KPK_List(left, 0.04, 0.06, 0.92, 0.7, 9, "— контактов нет —");
-		m_Lists.Insert(m_ContactList);
-		KPK_UI.Text(left, "Дать свой контакт (позывной):", 0.04, 0.775, 0.92, 0.045, 13, KPK_UI.C_DIM);
-		m_ContactName = AddEdit(KPK_UI.Edit(left, 0.04, 0.825, 0.92, 0.06));
-		AddButton(left, B_K_ADD, "ДАТЬ КОНТАКТ", 0.04, 0.91, 0.45, 0.06);
-		AddButton(left, B_K_DEL, "УДАЛИТЬ", 0.51, 0.91, 0.45, 0.06);
-
-		Widget right = KPK_UI.Card(page, 0.44, 0, 0.56, 1, "СВЕДЕНИЯ");
-		m_ContactText = KPK_UI.MText(right, 0.04, 0.08, 0.92, 0.58, 15, KPK_UI.C_TEXT);
-		AddButton(right, B_K_WRITE, "НАПИСАТЬ", 0.04, 0.7, 0.44, 0.07);
-		AddButton(right, B_K_PARTY, "В ГРУППУ", 0.52, 0.7, 0.44, 0.07);
-		MultilineTextWidget hint = KPK_UI.MText(right, 0.04, 0.8, 0.92, 0.18, 12, KPK_UI.C_DIM);
-		hint.SetText("Статус «в сети» виден у всех контактов.");
-		if (m_Theme.Glitch)
-			hint.Show(false);
-		return page;
-	}
-
-	protected KPK_ContactView SelectedContact()
-	{
-		KPK_View v = KPK_Client.s_View;
-		int i = m_ContactList.Selected();
-		if (!v || i < 0 || i >= v.Contacts.Count())
-			return null;
-		return v.Contacts[i];
-	}
-
-	protected void RefreshContacts()
-	{
-		if (!m_ContactList)
-			return;
-		KPK_View v = KPK_Client.s_View;
-		if (!v)
-			return;
-
-		array<string> names = new array<string>();
-		array<int> colors = new array<int>();
-		foreach (KPK_ContactView c : v.Contacts)
-		{
-			string row = c.Callsign;
-
-			if (c.Online)
-			{
-				row += "   · в сети";
-				colors.Insert(KPK_UI.C_ACCENT);
-			}
-			else
-				colors.Insert(KPK_UI.C_DIM);
-			names.Insert(row);
-		}
-		m_ContactList.Set(names, colors);
-
-		KPK_ContactView sel = SelectedContact();
-		if (!sel)
-		{
-			if (v.Contacts.Count() == 0)
-				m_ContactText.SetText("Список пуст.\n\nВпишите позывной сталкера слева и нажмите «ДОБАВИТЬ».");
-			else
-				m_ContactText.SetText("Выберите контакт из списка.");
-			return;
-		}
-		string text = sel.Callsign + "\n\n";
-		if (sel.Online)
-			text += "Статус:  в сети\n";
-		else
-			text += "Статус:  нет сигнала\n";
-		string faction = sel.Faction;
-		if (faction == "")
-			faction = "неизвестно";
-		text += "Группировка:  " + faction + "\n";
-		if (sel.LastSeen != "")
-			text += "Последний вход:  " + sel.LastSeen + "\n";
-		if (sel.Mutual)
-			text += "\nКонтакт взаимный.";
-		else
-			text += "\nВас нет в его контактах.";
-		m_ContactText.SetText(text);
-	}
-
 	// =================================================================== data events
 
 	void OnView()
@@ -2720,10 +2445,7 @@ class KPK_Menu extends UIScriptedMenu
 		{
 			case P_LOGIN: RefreshLogin(); break;
 			case P_PROFILE:
-				if (m_Admin)
-					RefreshAdmin();
-				else
-					RefreshProfile();
+				RefreshProfile();
 				break;
 			case P_MAP: RefreshMap(); break;
 			case P_PARTY: RefreshParty(); break;
@@ -3035,13 +2757,6 @@ class KPK_Menu extends UIScriptedMenu
 		{
 			RefreshContacts();
 		}
-		else if (list == m_PlayerList)
-		{
-			KPK_PlayerEntry pe = SelectedPlayer();
-			if (pe && m_AdminName)
-				m_AdminName.SetText(pe.Callsign);
-			RefreshAdmin();
-		}
 		else if (list == m_MarkerList)
 		{
 			KPK_Marker mk = SelectedMarker();
@@ -3173,10 +2888,7 @@ class KPK_Menu extends UIScriptedMenu
 				KPK_Client.Send(KPK_C.FACTION_LEAVE);
 				break;
 			case B_F_INVITE:
-				if (KPK_Client.s_View && KPK_Client.s_View.IsAdmin)
-					Admin(KPK_AdminOp.ADD_MEMBER, m_FactionInviteName.GetText());
-				else
-					KPK_Client.SendText(KPK_C.FACTION_INVITE, m_FactionInviteName.GetText());
+				KPK_Client.SendText(KPK_C.FACTION_INVITE, m_FactionInviteName.GetText());
 				m_FactionInviteName.SetText("");
 				break;
 			case B_F_KICK:
@@ -3205,41 +2917,6 @@ class KPK_Menu extends UIScriptedMenu
 						m_Map.SetMapPos(Vector(f.LocX, 0, f.LocZ));
 				}
 				break;
-
-			// admin
-			case B_A_ENC_DESC: Admin(KPK_AdminOp.TOGGLE_ENC, "", KPK_EncField.DESCRIPTION); break;
-			case B_A_ENC_LEADER: Admin(KPK_AdminOp.TOGGLE_ENC, "", KPK_EncField.LEADER); break;
-			case B_A_ENC_MEMBERS: Admin(KPK_AdminOp.TOGGLE_ENC, "", KPK_EncField.MEMBERS); break;
-			case B_A_ENC_LOC: Admin(KPK_AdminOp.TOGGLE_ENC, "", KPK_EncField.LOCATION); break;
-			case B_A_HIDDEN: Admin(KPK_AdminOp.TOGGLE_HIDDEN); break;
-			case B_A_MATES: Admin(KPK_AdminOp.TOGGLE_MATES); break;
-			case B_A_COLOR:
-				if (f)
-					Admin(KPK_AdminOp.SET_COLOR, "", (PaletteIndexOf(f.Color) + 1) % KPK_Const.PALETTE_SIZE);
-				break;
-			case B_A_LOC_TEXT: Admin(KPK_AdminOp.SET_LOCATION, m_AdminText.GetText(), 0); break;
-			case B_A_LOC_ME: Admin(KPK_AdminOp.SET_LOCATION, m_AdminText.GetText(), 1); break;
-			case B_A_LOC_CLEAR: Admin(KPK_AdminOp.CLEAR_LOCATION_POS); break;
-			case B_A_DESC: Admin(KPK_AdminOp.SET_DESC, m_AdminText.GetText()); break;
-			case B_A_CREATE: Admin(KPK_AdminOp.CREATE, m_AdminText.GetText()); break;
-			case B_A_REMOVE:
-			{
-				if (!f)
-					break;
-				if (m_ConfirmRemove == f.Id)
-				{
-					// send first: Admin() takes the faction from the selection
-					m_ConfirmRemove = "";
-					Admin(KPK_AdminOp.REMOVE);
-					m_FactionList.m_Selected = -1;
-				}
-				else
-				{
-					m_ConfirmRemove = f.Id;
-					RefreshFactionDetails();
-				}
-				break;
-			}
 
 			// tasks
 			case B_TS_NEW:
@@ -3358,21 +3035,6 @@ class KPK_Menu extends UIScriptedMenu
 				break;
 
 			// contacts
-			case B_T_INSPECT:
-				if (m_AdminName)
-					KPK_Client.SendText(KPK_C.ADMIN, m_AdminName.GetText(), "", KPK_AdminCmd.INSPECT);
-				break;
-			case B_T_SELF:
-				KPK_Client.SendText(KPK_C.ADMIN, "", "", KPK_AdminCmd.INSPECT);
-				break;
-			case B_T_ADMIN_ADD:
-				if (m_AdminName)
-					KPK_Client.SendText(KPK_C.ADMIN, m_AdminName.GetText(), "", KPK_AdminCmd.ADD_ADMIN);
-				break;
-			case B_T_ADMIN_DEL:
-				if (m_AdminName)
-					KPK_Client.SendText(KPK_C.ADMIN, m_AdminName.GetText(), "", KPK_AdminCmd.REMOVE_ADMIN);
-				break;
 			case B_K_ADD:
 				KPK_Client.SendText(KPK_C.CONTACT_ADD, m_ContactName.GetText());
 				m_ContactName.SetText("");

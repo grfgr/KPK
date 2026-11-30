@@ -404,6 +404,50 @@ class KPK_PlayerEntry
 	string Faction;
 };
 
+// the VPP «KPK Admin» window (admins: VPP permission KPK:Admin)
+class KPK_VppFaction
+{
+	string Id;
+	string Name;
+	int Color;              // ARGB
+	int ColorIndex;
+	string Description;
+	string Location;
+	bool HasLocationPos;
+	float LocX;
+	float LocZ;
+	bool EncDescription;
+	bool EncLeader;
+	bool EncMembers;
+	bool EncLocation;
+	bool Hidden;
+	bool Mates;
+	string Leader;
+	ref array<ref KPK_FactionMemberView> Members = new array<ref KPK_FactionMemberView>();
+};
+
+class KPK_VppTask
+{
+	string Id;
+	string Owner;           // party id / faction id the task belongs to ("" = for everybody)
+	string Where;           // "для всех", "группировка …", "группа …"
+	string Title;
+	string Description;
+	string Reward;
+	int Status;             // 0 active, 1 done, 2 failed
+	string Author;
+	string Date;
+};
+
+class KPK_VppAdminData
+{
+	ref array<ref KPK_PlayerEntry> Players = new array<ref KPK_PlayerEntry>();
+	ref array<ref KPK_VppFaction> Factions = new array<ref KPK_VppFaction>();
+	ref array<ref KPK_VppTask> Tasks = new array<ref KPK_VppTask>();
+	string Inspect;         // callsign of the inspected player, "" = none
+	string InspectText;
+};
+
 class KPK_View
 {
 	// account state

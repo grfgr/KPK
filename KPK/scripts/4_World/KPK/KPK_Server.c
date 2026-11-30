@@ -90,7 +90,6 @@ class KPK_Server
 	ref map<string, bool> m_Open;
 	ref map<string, int> m_OpenModel;               // steamId -> KPK_Model the KPK was opened with
 	ref map<string, EntityAI> m_OpenDevice;         // steamId -> the device itself
-	protected ref map<string, bool> m_VppOpen = new map<string, bool>();   // «Куратор» opened from the VPP panel (no device)
 	ref map<string, int> m_LoginFails;
 	ref map<string, int> m_LockedUntil;           // GetTime() ms
 	ref map<string, vector> m_LastPos;
@@ -675,7 +674,6 @@ class KPK_Server
 		m_NoDeviceSec.Remove(steamId);
 		m_Inspect.Remove(steamId);
 		m_Incoming.Remove(steamId);
-		m_VppOpen.Remove(steamId);
 	}
 
 	// one chunk from a client; handles the message once it is complete
@@ -707,8 +705,16 @@ class KPK_Server
 
 	protected bool m_WorldAction;   // replies of a world action go out as notifications (the KPK is closed)
 
+	protected bool m_VppCapture;    // a VPP window command: the reply goes to its status line
+	protected string m_VppReply;
+
 	void Msg(PlayerBase player, string text)
 	{
+		if (m_VppCapture)
+		{
+			m_VppReply = text;
+			return;
+		}
 		if (m_WorldAction)
 		{
 			Notify(player, "КПК", text);
@@ -880,7 +886,7 @@ class KPK_Server
 		view.NoteMaxLength = m_Settings.NoteMaxLength;
 		view.Battery = -1;
 		EntityAI device = OpenDevice(player, steamId);
-		if (m_Settings.RequireBattery && device && !device.IsKindOf("KPK_Admin"))
+		if (m_Settings.RequireBattery && device)
 			view.Battery = KPK_Device.GetBatteryLevel(device);
 		int model = KPK_Device.ModelOf(device);
 		int openedWith;
@@ -904,25 +910,6 @@ class KPK_Server
 
 		view.IsAdmin = isAdmin;
 		view.PrevOwner = TrackOwner(device, steamId);
-		if (isAdmin)
-			FillAdmin(view, steamId);
-
-		// admin KPK, inspect mode: everything below is the other player's KPK (read only)
-		string inspectId;
-		if (isAdmin && m_Inspect.Find(steamId, inspectId))
-		{
-			KPK_Account target = GetAccount(inspectId);
-			if (target)
-			{
-				view.Inspect = target.Callsign;
-				view.InspectInfo = InspectInfo(inspectId, target);
-				view.Callsign = target.Callsign;
-				view.PrevOwner = "";
-				steamId = inspectId;
-				acc = target;
-				player = FindOnline(inspectId);
-			}
-		}
 		view.RegisteredDate = acc.Registered;
 		view.Stats = acc.Stats;
 		view.Rank = KPK_Const.Rank(acc.Stats.PlayerKills + acc.Stats.ZombieKills / 20, acc.Stats.PlaytimeSec);
@@ -1144,30 +1131,6 @@ class KPK_Server
 	}
 
 	// admin KPK: every registered player (online first) with faction and admin mark
-	protected void FillAdmin(KPK_View view, string adminId)
-	{
-		map<string, PlayerBase> online = OnlinePlayers();
-		for (int pass = 0; pass < 2; pass++)
-		{
-			foreach (KPK_IndexEntry e : m_Index.Accounts)
-			{
-				bool on = online.Contains(e.SteamId);
-				if ((pass == 0) != on)
-					continue;
-				KPK_PlayerEntry pe = new KPK_PlayerEntry();
-				pe.Callsign = e.Callsign;
-				pe.Online = on;
-				pe.Admin = IsAdminId(e.SteamId);
-				KPK_Faction pf = FactionOf(e.SteamId);
-				if (pf)
-					pe.Faction = pf.Name;
-				view.Players.Insert(pe);
-				if (view.Players.Count() >= 300)
-					return;
-			}
-		}
-	}
-
 	protected string InspectInfo(string steamId, KPK_Account acc)
 	{
 		string text = acc.Callsign;
@@ -1609,12 +1572,6 @@ class KPK_Server
 			PlayerBase player;
 			if (!online.Find(steamId, player))
 				continue;
-			// «Куратор» from the VPP panel has no device to lose
-			if (m_VppOpen.Contains(steamId))
-			{
-				m_NoDeviceSec.Remove(steamId);
-				continue;
-			}
 			EntityAI carried = KPK_Device.FindOn(player, true);
 			// the battery died: the KPK switches off and the session ends
 			if (carried && m_Settings.RequireBattery && KPK_Device.GetBatteryLevel(carried) <= 0)
@@ -1680,7 +1637,7 @@ class KPK_Server
 				continue;
 
 			// battery drain while the KPK is open
-			if (m_Open.Contains(steamId) && m_Settings.RequireBattery && !m_VppOpen.Contains(steamId))
+			if (m_Open.Contains(steamId) && m_Settings.RequireBattery)
 			{
 				EntityAI device = OpenDevice(player, steamId);
 				float level = -1;
@@ -1817,10 +1774,13 @@ class KPK_Server
 			case KPK_C.CLOSE:
 				m_Open.Remove(steamId);
 				m_Inspect.Remove(steamId);
-				m_VppOpen.Remove(steamId);
 				return;
-			case KPK_C.OPEN_ADMIN:
-				HandleOpenAdmin(player, steamId);
+			case KPK_C.VPP_REQUEST:
+			case KPK_C.VPP_FACTION:
+			case KPK_C.VPP_TASK_ADD:
+			case KPK_C.VPP_TASK_SET:
+			case KPK_C.VPP_INSPECT:
+				HandleVpp(player, steamId, action, req);
 				return;
 			case KPK_C.REGISTER:
 				HandleRegister(player, steamId, req);
@@ -1855,16 +1815,8 @@ class KPK_Server
 			}
 		}
 
-		// viewing another player's KPK: look, do not touch (admin commands still work)
-		if (m_Inspect.Contains(steamId) && action != KPK_C.ADMIN && action != KPK_C.ADMIN_FACTION)
-		{
-			Msg(player, "Режим просмотра: изменения запрещены. Вернитесь к своему КПК");
-			return;
-		}
-
 		switch (action)
 		{
-			case KPK_C.ADMIN: HandleAdminCmd(player, acc, req); break;
 			case KPK_C.MARKER_ADD: HandleMarkerAdd(player, acc, req); break;
 			case KPK_C.MARKER_DEL: HandleMarkerDel(player, acc, req); break;
 			case KPK_C.MARKER_EDIT: HandleMarkerEdit(player, acc, req); break;
@@ -1881,7 +1833,6 @@ class KPK_Server
 			case KPK_C.FACTION_LEAVE: HandleFactionLeave(player, acc); break;
 			case KPK_C.FACTION_KICK: HandleFactionKick(player, acc, req); break;
 			case KPK_C.FACTION_SETROLE: HandleFactionSetRole(player, acc, req); break;
-			case KPK_C.ADMIN_FACTION: HandleAdmin(player, acc, req); break;
 			case KPK_C.CHAT_SEND: HandleChat(player, acc, req); break;
 			case KPK_C.CHAT_OLDER: HandleChatOlder(player, acc.SteamId, req); break;
 			case KPK_C.CONTACT_ADD: HandleContact(player, acc, req, true); break;
@@ -2719,12 +2670,6 @@ class KPK_Server
 		int deviceModel = KPK_Device.ModelOf(device);
 		if (!MayUse(steamId, deviceModel))
 		{
-			// the admin KPK simply refuses everybody else
-			if (deviceModel == KPK_Model.ADMIN)
-			{
-				SendRaw(player, KPK_S.DENIED, "ДОСТУП ТОЛЬКО ДЛЯ АДМИНИСТРАТОРОВ");
-				return;
-			}
 			PunishStranger(player, ItemBase.Cast(device), deviceModel);
 			return;
 		}
@@ -2735,25 +2680,6 @@ class KPK_Server
 		m_Open.Set(steamId, true);
 		m_OpenModel.Set(steamId, deviceModel);
 		m_OpenDevice.Set(steamId, device);
-		SendView(player);
-	}
-
-	// the VPP panel («KPK Admin» button): «Куратор» with all its admin powers, no device needed
-	protected void HandleOpenAdmin(PlayerBase player, string steamId)
-	{
-		if (!player.IsAlive())
-			return;
-		if (!IsAdminId(steamId))
-		{
-			SendRaw(player, KPK_S.DENIED, "НЕТ ПРАВА " + PERM_ADMIN + " (VPP)");
-			return;
-		}
-		if (!m_Settings.PasswordOncePerSession && !m_Open.Contains(steamId))
-			m_LoggedIn.Remove(steamId);
-		m_Open.Set(steamId, true);
-		m_OpenModel.Set(steamId, KPK_Model.ADMIN);
-		m_OpenDevice.Remove(steamId);
-		m_VppOpen.Set(steamId, true);
 		SendView(player);
 	}
 
@@ -2768,19 +2694,16 @@ class KPK_Server
 		return GetPermissionManager().VerifyPermission(steamId, PERM_ADMIN, "", false);
 	}
 
+	// the admin KPK «Куратор» is gone: admin work happens in the VPP «KPK Admin» window,
+	// no KPK device carries admin powers any more
 	bool AdminHere(string steamId)
 	{
-		if (!IsAdminId(steamId) || !m_Open.Contains(steamId))
-			return false;
-		int model;
-		return m_OpenModel.Find(steamId, model) && model == KPK_Model.ADMIN;
+		return false;
 	}
 
 	bool MayUse(string steamId, int model)
 	{
-		if (model == KPK_Model.ADMIN)
-			return IsAdminId(steamId);
-		// admins switch faction devices on safely (as ordinary users: the admin powers stay in «Куратор»)
+		// admins switch faction devices on safely (as ordinary users: admin work is in the VPP window)
 		if (m_Settings.AdminsBypassDeviceLock && IsAdminId(steamId))
 			return true;
 		string lockFaction = DeviceFaction(model);
@@ -3378,11 +3301,6 @@ class KPK_Server
 
 		array<string> ids = new array<string>();
 		string where;
-		if (req.I1 == KPK_TASK_ADMIN_FACTIONS)
-		{
-			HandleAdminFactionTask(player, acc, task, req.S4);
-			return;
-		}
 		if (req.I1 == KPK_TASK_GLOBAL)
 		{
 			if (!AdminHere(acc.SteamId))
@@ -3508,53 +3426,6 @@ class KPK_Server
 
 	// «Куратор»: one task to several factions at once; every faction gets its own copy, without an issuer
 	// (shown with the faction's own name for tasks: ПРИКАЗ for OKSOP, ИССЛЕДОВАНИЕ for the NII ...)
-	protected void HandleAdminFactionTask(PlayerBase player, KPK_Account acc, KPK_Task task, string targets)
-	{
-		if (!AdminHere(acc.SteamId))
-		{
-			Msg(player, "Доступно только в КПК-А «Куратор»");
-			return;
-		}
-		array<string> factionIds = new array<string>();
-		targets.Split(",", factionIds);
-		int given = 0;
-		foreach (string fid : factionIds)
-		{
-			KPK_Faction faction = FindFaction(fid.Trim());
-			if (!faction)
-				continue;
-			KPK_Task copy = new KPK_Task();
-			copy.Id = "f" + faction.NextTaskId.ToString();
-			faction.NextTaskId++;
-			copy.Title = task.Title;
-			copy.Description = task.Description;
-			copy.Reward = task.Reward;
-			copy.Date = task.Date;
-			copy.Scope = KPK_Scope.FACTION;
-			copy.FactionId = faction.Id;
-			copy.Issuer = "";
-			copy.Author = "";
-			faction.Tasks.Insert(copy);
-			given++;
-			string label = KPK_Const.FactionTaskName(faction.Id);
-			foreach (KPK_FactionMember fm : faction.Members)
-			{
-				PlayerBase mp = FindOnline(fm.SteamId);
-				if (mp && WorkingDevice(mp, fm.SteamId))
-					Notify(mp, label, task.Title);
-			}
-			RefreshFaction(faction);
-		}
-		if (given == 0)
-		{
-			Msg(player, "Выберите группировки для задания");
-			return;
-		}
-		SaveFactions();
-		Msg(player, "Задание «" + task.Title + "» выдано группировкам: " + given.ToString());
-		SendView(player);
-	}
-
 	protected void HandleTaskSet(PlayerBase player, KPK_Account acc, KPK_Req req)
 	{
 		string id = req.S1;
@@ -4047,60 +3918,9 @@ class KPK_Server
 	// =================================================================== admin
 
 	// admin KPK «Куратор»: admins list, viewing another player's KPK
-	protected void HandleAdminCmd(PlayerBase player, KPK_Account acc, KPK_Req req)
+	// faction management (the VPP «KPK Admin» window; the caller checks KPK:Admin)
+	protected void ApplyFactionAdmin(PlayerBase player, KPK_Req req)
 	{
-		if (!AdminHere(acc.SteamId))
-		{
-			Msg(player, "Доступно только в КПК-А «Куратор»");
-			return;
-		}
-		string targetId = "";
-		if (req.S1 != "")
-		{
-			targetId = SteamIdOfCallsign(req.S1);
-			if (targetId == "" && IsSteamId(req.S1.Trim()))
-				targetId = req.S1.Trim();
-		}
-		switch (req.I1)
-		{
-			case KPK_AdminCmd.ADD_ADMIN:
-			case KPK_AdminCmd.REMOVE_ADMIN:
-				// admins come from VPPAdminTools now
-				Msg(player, "Админы КПК назначаются в VPP: Permission Editor, право " + PERM_ADMIN);
-				return;
-			case KPK_AdminCmd.INSPECT:
-			{
-				if (req.S1 == "")
-				{
-					m_Inspect.Remove(acc.SteamId);
-					Msg(player, "Ваш КПК");
-					break;
-				}
-				if (targetId == "" || !GetAccount(targetId))
-				{
-					Msg(player, "Игрок не найден: " + req.S1);
-					return;
-				}
-				if (targetId == acc.SteamId)
-					m_Inspect.Remove(acc.SteamId);
-				else
-					m_Inspect.Set(acc.SteamId, targetId);
-				Msg(player, "Просмотр КПК: " + CallsignOf(targetId));
-				Print("[KPK] admin " + acc.SteamId + " views the KPK of " + targetId);
-				break;
-			}
-
-		}
-		SendView(player);
-	}
-
-	protected void HandleAdmin(PlayerBase player, KPK_Account acc, KPK_Req req)
-	{
-		if (!AdminHere(acc.SteamId))
-		{
-			Msg(player, "Управление доступно только в КПК-А «Куратор»");
-			return;
-		}
 
 		if (req.I1 == KPK_AdminOp.CREATE)
 		{
@@ -4126,6 +3946,41 @@ class KPK_Server
 		KPK_Faction f = FindFaction(req.S1);
 		if (!f)
 			return;
+
+		if (req.I1 == KPK_AdminOp.SET_ROLE || req.I1 == KPK_AdminOp.KICK)
+		{
+			string memberId = SteamIdOfCallsign(req.S2);
+			KPK_FactionMember fmember;
+			if (memberId != "")
+				fmember = f.Find(memberId);
+			if (!fmember)
+			{
+				Msg(player, "«" + req.S2 + "» не состоит в «" + f.Name + "»");
+				return;
+			}
+			if (req.I1 == KPK_AdminOp.KICK)
+			{
+				RemoveFromFaction(f, memberId);
+				Msg(player, CallsignOf(memberId) + " исключён из «" + f.Name + "»");
+			}
+			else
+			{
+				int role = Math.Clamp(req.I2, KPK_Role.MEMBER, KPK_Role.LEADER);
+				if (role == KPK_Role.LEADER)
+				{
+					foreach (KPK_FactionMember om : f.Members)
+					{
+						if (om.Role == KPK_Role.LEADER)
+							om.Role = KPK_Role.DEPUTY;
+					}
+				}
+				fmember.Role = role;
+				Msg(player, CallsignOf(memberId) + ": " + KPK_Const.RoleName(role));
+			}
+			SaveFactions();
+			RefreshAllOpen();
+			return;
+		}
 
 		if (req.I1 == KPK_AdminOp.SET_LEADER || req.I1 == KPK_AdminOp.ADD_MEMBER)
 		{
@@ -4222,5 +4077,321 @@ class KPK_Server
 
 		SaveFactions();
 		RefreshAllOpen();
+	}
+
+	// =================================================================== VPP «KPK Admin» window
+	// Everything the admin KPK «Куратор» did, from the VPPAdminTools panel. Access: permission KPK:Admin.
+
+	protected void HandleVpp(PlayerBase player, string steamId, int action, KPK_Req req)
+	{
+		if (!IsAdminId(steamId))
+		{
+			SendRaw(player, KPK_S.VPP_MSG, "Нет права " + PERM_ADMIN + " (VPP → Permission Editor)");
+			return;
+		}
+		m_VppReply = "";
+		m_VppCapture = true;
+		if (action == KPK_C.VPP_FACTION)
+			ApplyFactionAdmin(player, req);
+		else if (action == KPK_C.VPP_TASK_ADD)
+			VppTaskAdd(player, req);
+		else if (action == KPK_C.VPP_TASK_SET)
+			VppTaskSet(req);
+		else if (action == KPK_C.VPP_INSPECT)
+			VppInspect(steamId, req.S1);
+		m_VppCapture = false;
+		if (m_VppReply != "")
+			SendRaw(player, KPK_S.VPP_MSG, m_VppReply);
+		SendRaw(player, KPK_S.VPP_DATA, KPK_Json<KPK_VppAdminData>.To(VppData(steamId)));
+	}
+
+	protected KPK_VppAdminData VppData(string adminId)
+	{
+		KPK_VppAdminData d = new KPK_VppAdminData();
+		map<string, PlayerBase> online = OnlinePlayers();
+
+		// players: online first
+		for (int pass = 0; pass < 2; pass++)
+		{
+			foreach (KPK_IndexEntry e : m_Index.Accounts)
+			{
+				bool on = online.Contains(e.SteamId);
+				if ((pass == 0) != on)
+					continue;
+				KPK_PlayerEntry pe = new KPK_PlayerEntry();
+				pe.Callsign = e.Callsign;
+				pe.Online = on;
+				pe.Admin = IsAdminId(e.SteamId);
+				KPK_Faction pf = FactionOf(e.SteamId);
+				if (pf)
+					pe.Faction = pf.Name;
+				d.Players.Insert(pe);
+				if (d.Players.Count() >= 400)
+					break;
+			}
+		}
+
+		foreach (KPK_Faction f : m_Factions.Factions)
+		{
+			KPK_VppFaction vf = new KPK_VppFaction();
+			vf.Id = f.Id;
+			vf.Name = f.Name;
+			vf.ColorIndex = f.Color;
+			vf.Color = KPK_Const.Palette(f.Color);
+			vf.Description = f.Description;
+			vf.Location = f.Location;
+			vf.HasLocationPos = f.HasLocationPos;
+			vf.LocX = f.LocX;
+			vf.LocZ = f.LocZ;
+			vf.EncDescription = f.EncryptDescription;
+			vf.EncLeader = f.EncryptLeader;
+			vf.EncMembers = f.EncryptMembers;
+			vf.EncLocation = f.EncryptLocation;
+			vf.Hidden = f.Hidden;
+			vf.Mates = f.ShowMatesInWorld;
+			foreach (KPK_FactionMember m : f.Members)
+			{
+				KPK_FactionMemberView mv = new KPK_FactionMemberView();
+				mv.Callsign = CallsignOf(m.SteamId);
+				mv.Role = m.Role;
+				mv.Online = online.Contains(m.SteamId);
+				vf.Members.Insert(mv);
+				if (m.Role == KPK_Role.LEADER)
+					vf.Leader = mv.Callsign;
+			}
+			d.Factions.Insert(vf);
+		}
+
+		foreach (KPK_Task gt : m_Factions.GlobalTasks)
+			d.Tasks.Insert(VppTask(gt, "", "для всех"));
+		foreach (KPK_Faction tf : m_Factions.Factions)
+		{
+			foreach (KPK_Task ft : tf.Tasks)
+				d.Tasks.Insert(VppTask(ft, tf.Id, "группировка «" + tf.Name + "»"));
+		}
+		foreach (KPK_Party party : m_Parties)
+		{
+			foreach (KPK_Task pt : party.Tasks)
+				d.Tasks.Insert(VppTask(pt, party.Id.ToString(), "группа " + CallsignOf(party.LeaderId)));
+		}
+
+		string inspectId;
+		if (m_Inspect.Find(adminId, inspectId))
+		{
+			KPK_Account target = GetAccount(inspectId);
+			if (target)
+			{
+				d.Inspect = target.Callsign;
+				d.InspectText = VppInspectText(inspectId, target);
+			}
+		}
+		return d;
+	}
+
+	protected KPK_VppTask VppTask(KPK_Task t, string owner, string where)
+	{
+		KPK_VppTask v = new KPK_VppTask();
+		v.Id = t.Id;
+		v.Owner = owner;
+		v.Where = where;
+		v.Title = t.Title;
+		v.Description = t.Description;
+		v.Reward = t.Reward;
+		v.Status = t.Status;
+		v.Author = t.Author;
+		v.Date = t.Date;
+		return v;
+	}
+
+	// a player's KPK as text: summary, notes, tasks, markers, contacts
+	protected string VppInspectText(string steamId, KPK_Account acc)
+	{
+		string text = InspectInfo(steamId, acc) + "\n";
+		text += "Зарегистрирован: " + acc.Registered + "\n";
+		PlayerBase p = FindOnline(steamId);
+		if (p)
+		{
+			vector pos = p.GetPosition();
+			text += "Здоровье " + Math.Round(p.GetHealth("", "Health")) + ", кровь " + Math.Round(p.GetHealth("", "Blood")) + ", квадрат " + Math.Round(pos[0] / 100) + " " + Math.Round(pos[2] / 100) + "\n";
+		}
+		text += "\nЗАМЕТКИ:\n";
+		if (acc.Notes.Count() == 0)
+			text += "  —\n";
+		foreach (KPK_Note n : acc.Notes)
+			text += "  • " + n.Title + "\n";
+		text += "\nЗАДАНИЯ:\n";
+		if (acc.Tasks.Count() == 0)
+			text += "  —\n";
+		foreach (KPK_Task t : acc.Tasks)
+			text += "  • " + t.Title + "\n";
+		text += "\nМЕТКИ НА КАРТЕ:\n";
+		if (acc.Markers.Count() == 0)
+			text += "  —\n";
+		foreach (KPK_Marker mk : acc.Markers)
+			text += "  • " + mk.Name + " (" + Math.Round(mk.X) + ", " + Math.Round(mk.Z) + ")\n";
+		text += "\nКОНТАКТЫ: ";
+		string contacts = "";
+		foreach (string c : acc.Contacts)
+		{
+			if (contacts != "")
+				contacts += ", ";
+			contacts += CallsignOf(c);
+		}
+		if (contacts == "")
+			contacts = "—";
+		text += contacts;
+		return text;
+	}
+
+	protected void VppInspect(string adminId, string callsign)
+	{
+		if (callsign == "")
+		{
+			m_Inspect.Remove(adminId);
+			Msg(null, "Просмотр закрыт");
+			return;
+		}
+		string targetId = SteamIdOfCallsign(callsign);
+		if (targetId == "" && IsSteamId(callsign.Trim()))
+			targetId = callsign.Trim();
+		if (targetId == "" || !GetAccount(targetId))
+		{
+			Msg(null, "Игрок не найден: " + callsign);
+			return;
+		}
+		m_Inspect.Set(adminId, targetId);
+		Print("[KPK] admin " + adminId + " views the KPK of " + targetId);
+	}
+
+	// a task for everybody (S4 empty) or for the listed factions
+	protected void VppTaskAdd(PlayerBase player, KPK_Req req)
+	{
+		string title = KPK_Util.Clean(req.S1, 60);
+		if (title == "")
+		{
+			Msg(player, "Введите название задания");
+			return;
+		}
+		KPK_Task task = new KPK_Task();
+		task.Title = title;
+		task.Description = KPK_Util.Clean(req.S2, m_Settings.NoteMaxLength, false);
+		task.Reward = KPK_Util.Clean(req.S3, 60);
+		task.Date = KPK_Util.Now();
+		task.Issuer = "";
+		task.Author = "";
+
+		if (req.S4 != "")
+		{
+			array<string> factionIds = new array<string>();
+			req.S4.Split(",", factionIds);
+			int given = 0;
+			foreach (string fid : factionIds)
+			{
+				KPK_Faction faction = FindFaction(fid.Trim());
+				if (!faction)
+					continue;
+				KPK_Task copy = new KPK_Task();
+				copy.Id = "f" + faction.NextTaskId.ToString();
+				faction.NextTaskId++;
+				copy.Title = task.Title;
+				copy.Description = task.Description;
+				copy.Reward = task.Reward;
+				copy.Date = task.Date;
+				copy.Scope = KPK_Scope.FACTION;
+				copy.FactionId = faction.Id;
+				faction.Tasks.Insert(copy);
+				given++;
+				string label = KPK_Const.FactionTaskName(faction.Id);
+				foreach (KPK_FactionMember fm : faction.Members)
+				{
+					PlayerBase mp = FindOnline(fm.SteamId);
+					if (mp && WorkingDevice(mp, fm.SteamId))
+						Notify(mp, label, task.Title);
+				}
+				RefreshFaction(faction);
+			}
+			if (given == 0)
+			{
+				Msg(player, "Выберите группировки для задания");
+				return;
+			}
+			SaveFactions();
+			Msg(player, "Задание «" + task.Title + "» выдано группировкам: " + given.ToString());
+			return;
+		}
+
+		if (m_Factions.GlobalTasks.Count() >= m_Settings.MaxGroupTasks)
+		{
+			Msg(player, "Слишком много общих заданий, удалите старые");
+			return;
+		}
+		task.Id = "g" + m_Factions.NextGlobalTaskId.ToString();
+		m_Factions.NextGlobalTaskId++;
+		task.Scope = KPK_TASK_GLOBAL;
+		m_Factions.GlobalTasks.Insert(task);
+		SaveFactions();
+		RefreshAllOpen();
+		Msg(player, "Задание «" + task.Title + "» выдано всем");
+	}
+
+	protected string VppStatusName(int status)
+	{
+		if (status == 1)
+			return "выполнено";
+		if (status == 2)
+			return "провалено";
+		return "активно";
+	}
+
+	// status / delete of any task: S1 id, S2 its party / faction id
+	protected void VppTaskSet(KPK_Req req)
+	{
+		string id = req.S1;
+		array<ref KPK_Task> list;
+		if (id.IndexOf("g") == 0)
+		{
+			list = m_Factions.GlobalTasks;
+		}
+		else if (id.IndexOf("f") == 0)
+		{
+			KPK_Faction faction = FindFaction(req.S2);
+			if (faction)
+				list = faction.Tasks;
+		}
+		else if (id.IndexOf("p") == 0)
+		{
+			int wantParty = req.S2.ToInt();
+			foreach (KPK_Party party : m_Parties)
+			{
+				if (party.Id == wantParty)
+					list = party.Tasks;
+			}
+		}
+		if (!list)
+		{
+			Msg(null, "Задание не найдено");
+			return;
+		}
+		for (int i = 0; i < list.Count(); i++)
+		{
+			if (list[i].Id != id)
+				continue;
+			string title = list[i].Title;
+			if (req.I2 == 1)
+			{
+				list.RemoveOrdered(i);
+				Msg(null, "Задание «" + title + "» удалено");
+			}
+			else
+			{
+				list[i].Status = Math.Clamp(req.I1, 0, 2);
+				Msg(null, "Задание «" + title + "»: " + VppStatusName(list[i].Status));
+			}
+			SaveFactions();
+			SaveParties();
+			RefreshAllOpen();
+			return;
+		}
+		Msg(null, "Задание не найдено");
 	}
 };

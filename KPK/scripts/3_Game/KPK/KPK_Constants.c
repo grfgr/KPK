@@ -38,7 +38,11 @@ enum KPK_C
 	TASK_SET,        // S1 task id, I1 status (0 active, 1 done, 2 failed), I2 = 1 -> delete
 	CHAT_OLDER,      // I1 = id of the oldest chat line the client has: send older ones
 	CONTACT_RESPOND, // S1 callsign of who offered his contact, I1 = 1 accept, 0 decline
-	OPEN_ADMIN       // the VPP panel opens «Куратор» without the device (permission KPK:Admin)
+	VPP_REQUEST,     // the VPP «KPK Admin» window: send its data (permission KPK:Admin)
+	VPP_FACTION,     // VPP window: I1 = KPK_AdminOp, S1 faction id, S2 text / callsign, I2 value
+	VPP_TASK_ADD,    // VPP window: S1 title, S2 description, S3 reward, S4 faction ids ("" = for everybody)
+	VPP_TASK_SET,    // VPP window: S1 task id, S2 its party / faction id, I1 status, I2 = 1 delete
+	VPP_INSPECT      // VPP window: S1 callsign of the player whose KPK to look at
 };
 
 // ADMIN sub-commands (KPK_Req.I1), only on the admin KPK «Куратор»
@@ -68,7 +72,9 @@ enum KPK_S
 	CHAT,         // one new chat message (KPK_ChatMessage)
 	NOTIFY,       // a KPK notification (KPK_NotifyMsg), shown on the left with the message sound
 	TEST_VOICE,   // the test subscriber of a brick call says a line (text in json)
-	CHAT_OLDER    // older chat lines (KPK_ChatOlderMsg)
+	CHAT_OLDER,   // older chat lines (KPK_ChatOlderMsg)
+	VPP_DATA,     // the VPP «KPK Admin» window: KPK_VppAdminData
+	VPP_MSG       // the VPP window: a status line (text in json)
 };
 
 // ADMIN_FACTION sub-operations (KPK_Req.I1)
@@ -84,7 +90,9 @@ enum KPK_AdminOp
 	ADD_MEMBER,     // S2 = callsign (no invite, forced)
 	TOGGLE_HIDDEN,
 	TOGGLE_MATES,
-	SET_COLOR       // I2 = palette index
+	SET_COLOR,      // I2 = palette index
+	SET_ROLE,       // S2 = callsign, I2 = KPK_Role (member / deputy / leader)
+	KICK            // S2 = callsign
 };
 
 enum KPK_EncField
@@ -102,8 +110,7 @@ enum KPK_Model
 	STALKER,       // КПК-М1
 	MILITARY,      // ВПК-7М (ОКСОП)
 	MONOLITH,      // ПИК №ОС-031
-	SCIENCE,       // ПИК №042 (НИИ)
-	ADMIN          // КПК-А «Куратор»: administrators only, the only device with admin powers
+	SCIENCE        // ПИК №042 (НИИ)
 };
 
 // faction roles
@@ -154,7 +161,6 @@ class KPK_Const
 			case KPK_Model.MILITARY: return "ВПК-7М";
 			case KPK_Model.MONOLITH: return "ПИК №ОС-031";
 			case KPK_Model.SCIENCE: return "ПИК №042";
-			case KPK_Model.ADMIN: return "КПК-А «Куратор»";
 		}
 		return "КПК";
 	}

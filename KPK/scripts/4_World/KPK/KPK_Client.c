@@ -68,12 +68,10 @@ class KPK_Client
 		Send(KPK_C.OPEN);
 	}
 
-	// the VPP panel: «Куратор» without the device (the server checks KPK:Admin)
-	static void RequestOpenAdmin()
-	{
-		s_WantOpen = true;
-		Send(KPK_C.OPEN_ADMIN);
-	}
+	// the VPP «KPK Admin» window: last data and status line from the server
+	static ref KPK_VppAdminData s_Vpp = new KPK_VppAdminData();
+	static ref ScriptInvoker s_OnVppData = new ScriptInvoker();   // ()
+	static ref ScriptInvoker s_OnVppMsg = new ScriptInvoker();    // (string)
 
 	static void NotifyClosed()
 	{
@@ -129,6 +127,19 @@ class KPK_Client
 				}
 				break;
 			}
+			case KPK_S.VPP_DATA:
+			{
+				KPK_VppAdminData vd = new KPK_VppAdminData();
+				if (KPK_Json<KPK_VppAdminData>.From(json, vd))
+				{
+					s_Vpp = vd;
+					s_OnVppData.Invoke();
+				}
+				break;
+			}
+			case KPK_S.VPP_MSG:
+				s_OnVppMsg.Invoke(json);
+				break;
 			case KPK_S.MATES:
 			{
 				KPK_MatesMsg mates = new KPK_MatesMsg();

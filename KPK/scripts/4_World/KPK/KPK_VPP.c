@@ -6,7 +6,7 @@ modded class ChatCommandManager
 	{
 		super.OnInit();
 		GetPermissionManager().AddPermissionType({KPK_Server.PERM_ADMIN});
-		// the «KPK Admin» button of the VPP panel (opens «Куратор» without the device)
+		// the «KPK Admin» window of the VPP panel
 		GetPermissionManager().AddPermissionType({"MenuKPKAdmin"});
 	}
 };
