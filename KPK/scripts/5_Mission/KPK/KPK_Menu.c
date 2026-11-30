@@ -1941,6 +1941,72 @@ class KPK_Menu extends UIScriptedMenu
 		return (Math.Round(st * 100) / 100.0).ToString();
 	}
 
+	protected string PsiSize(KPK_PsiZoneView z)
+	{
+		if (z.Shape == 1)
+			return "прямоуг. " + Math.Round(z.Width).ToString() + "×" + Math.Round(z.Length).ToString() + " м";
+		if (z.Shape == 2)
+			return "овал " + Math.Round(z.Width).ToString() + "×" + Math.Round(z.Length).ToString() + " м";
+		return "R " + Math.Round(z.Radius).ToString() + " м";
+	}
+
+	// points of the zone's outline on the map (n of them)
+	protected void PsiOutline(KPK_PsiZoneView z, int n, array<vector> pts)
+	{
+		float a = z.Angle * Math.DEG2RAD;
+		float ca = Math.Cos(a);
+		float sa = Math.Sin(a);
+		for (int k = 0; k < n; k++)
+		{
+			float lx;
+			float lz;
+			float t = k;
+			t = t / n;
+			if (z.Shape == 1)
+			{
+				// along the four sides of the rectangle
+				float hw = z.Width * 0.5;
+				float hl = z.Length * 0.5;
+				float per = 2 * (z.Width + z.Length);
+				float d = t * per;
+				if (d < z.Width)
+				{
+					lx = -hw + d;
+					lz = hl;
+				}
+				else if (d < z.Width + z.Length)
+				{
+					lx = hw;
+					lz = hl - (d - z.Width);
+				}
+				else if (d < 2 * z.Width + z.Length)
+				{
+					lx = hw - (d - z.Width - z.Length);
+					lz = -hl;
+				}
+				else
+				{
+					lx = -hw;
+					lz = -hl + (d - 2 * z.Width - z.Length);
+				}
+			}
+			else if (z.Shape == 2)
+			{
+				lx = Math.Cos(Math.PI2 * t) * z.Width * 0.5;
+				lz = Math.Sin(Math.PI2 * t) * z.Length * 0.5;
+			}
+			else
+			{
+				pts.Insert(Vector(z.X + Math.Cos(Math.PI2 * t) * z.Radius, 0, z.Z + Math.Sin(Math.PI2 * t) * z.Radius));
+				continue;
+			}
+			// local (across, along) -> world; the inverse of the rotation PsiZone uses
+			float wx = lx * ca + lz * sa;
+			float wz = -lx * sa + lz * ca;
+			pts.Insert(Vector(z.X + wx, 0, z.Z + wz));
+		}
+	}
+
 	protected int PsiColor(KPK_PsiZoneView z)
 	{
 		if (!z.Enabled)
@@ -1960,7 +2026,7 @@ class KPK_Menu extends UIScriptedMenu
 		array<int> colors = new array<int>();
 		foreach (KPK_PsiZoneView z : zones)
 		{
-			string row = "#" + z.Id.ToString() + " " + z.Name + "  ·  сила " + PsiStrength(z.Strength) + "  ·  R " + Math.Round(z.Radius).ToString() + " м";
+			string row = "#" + z.Id.ToString() + " " + z.Name + "  ·  сила " + PsiStrength(z.Strength) + "  ·  " + PsiSize(z);
 			int left = PsiLeft(z);
 			if (left >= 0)
 				row += "  ·  " + PsiTime(left);
@@ -1992,9 +2058,11 @@ class KPK_Menu extends UIScriptedMenu
 				KPK_PsiZoneView s = zones[m_PsiSel];
 				info = "#" + s.Id.ToString() + " «" + s.Name + "»\n";
 				info += "Сила поля: " + PsiStrength(s.Strength) + "\n";
-				info += "Радиус: " + Math.Round(s.Radius).ToString() + " м";
+				info += "Размер: " + PsiSize(s);
+				if (s.Shape != 0)
+					info += ", поворот " + Math.Round(s.Angle).ToString() + "°";
 				if (s.CurrentRadius < s.Radius - 0.5)
-					info += " (растёт: " + Math.Round(s.CurrentRadius).ToString() + " м)";
+					info += " (растёт)";
 				info += "\nКвадрат " + KPK_UI.Grid(s.X, s.Z) + "  (X " + Math.Round(s.X).ToString() + ", Z " + Math.Round(s.Z).ToString() + ")\n";
 				if (s.Temporary)
 					info += "Временная";
@@ -2205,13 +2273,12 @@ class KPK_Menu extends UIScriptedMenu
 			int color = PsiColor(z);
 			if (m_PsiSel >= 0 && m_PsiSel != i)
 				color = (color & 0x00FFFFFF) | 0x80000000;
-			// more dots on a bigger ring, 24..72
-			int n = Math.Clamp(Math.Round(z.Radius / 8), 24, 72);
-			for (int k = 0; k < n; k++)
-			{
-				float a = Math.PI2 * k / n;
-				m_Map.AddUserMark(Vector(z.X + Math.Cos(a) * z.Radius, 0, z.Z + Math.Sin(a) * z.Radius), "", color, dot);
-			}
+			// more dots on a bigger outline, 24..80
+			int n = Math.Clamp(Math.Round(z.Radius / 8), 24, 80);
+			array<vector> ring = new array<vector>();
+			PsiOutline(z, n, ring);
+			foreach (vector rp : ring)
+				m_Map.AddUserMark(rp, "", color, dot);
 			string label = "#" + z.Id.ToString() + " " + z.Name;
 			int left = PsiLeft(z);
 			if (left >= 0)

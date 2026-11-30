@@ -1219,6 +1219,12 @@ class KPK_Server
 			v.Radius = z.Radius;
 			v.CurrentRadius = z.CurrentRadius;
 			v.Strength = z.Strength;
+#ifdef PSIZONE_SHAPES
+			v.Shape = z.Shape;
+			v.Width = z.Width;
+			v.Length = z.Length;
+			v.Angle = z.Angle;
+#endif
 			v.Enabled = z.Enabled;
 			v.Phantoms = z.Phantoms;
 			v.Temporary = z.Temporary;
