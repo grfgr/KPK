@@ -1220,7 +1220,7 @@ class KPK_Server
 			v.CurrentRadius = z.CurrentRadius;
 			v.Strength = z.Strength;
 #ifdef PSIZONE_SHAPES
-			v.Shape = z.Shape;
+			v.ZoneShape = z.ZoneShape;
 			v.Width = z.Width;
 			v.Length = z.Length;
 			v.Angle = z.Angle;

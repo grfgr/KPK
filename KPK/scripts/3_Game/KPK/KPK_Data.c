@@ -414,7 +414,7 @@ class KPK_PsiZoneView
 	float Radius;
 	float CurrentRadius;   // smaller while a fresh zone grows
 	float Strength;
-	int Shape;             // 0 circle (Radius), 1 rectangle, 2 oval (Width x Length, Angle = compass heading)
+	int ZoneShape;             // 0 circle (Radius), 1 rectangle, 2 oval (Width x Length, Angle = compass heading)
 	float Width;
 	float Length;
 	float Angle;

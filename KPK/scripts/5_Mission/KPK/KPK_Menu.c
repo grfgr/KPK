@@ -1943,9 +1943,9 @@ class KPK_Menu extends UIScriptedMenu
 
 	protected string PsiSize(KPK_PsiZoneView z)
 	{
-		if (z.Shape == 1)
+		if (z.ZoneShape == 1)
 			return "прямоуг. " + Math.Round(z.Width).ToString() + "×" + Math.Round(z.Length).ToString() + " м";
-		if (z.Shape == 2)
+		if (z.ZoneShape == 2)
 			return "овал " + Math.Round(z.Width).ToString() + "×" + Math.Round(z.Length).ToString() + " м";
 		return "R " + Math.Round(z.Radius).ToString() + " м";
 	}
@@ -1962,7 +1962,7 @@ class KPK_Menu extends UIScriptedMenu
 			float lz;
 			float t = k;
 			t = t / n;
-			if (z.Shape == 1)
+			if (z.ZoneShape == 1)
 			{
 				// along the four sides of the rectangle
 				float hw = z.Width * 0.5;
@@ -1990,7 +1990,7 @@ class KPK_Menu extends UIScriptedMenu
 					lz = -hl + (d - 2 * z.Width - z.Length);
 				}
 			}
-			else if (z.Shape == 2)
+			else if (z.ZoneShape == 2)
 			{
 				lx = Math.Cos(Math.PI2 * t) * z.Width * 0.5;
 				lz = Math.Sin(Math.PI2 * t) * z.Length * 0.5;
@@ -2059,7 +2059,7 @@ class KPK_Menu extends UIScriptedMenu
 				info = "#" + s.Id.ToString() + " «" + s.Name + "»\n";
 				info += "Сила поля: " + PsiStrength(s.Strength) + "\n";
 				info += "Размер: " + PsiSize(s);
-				if (s.Shape != 0)
+				if (s.ZoneShape != 0)
 					info += ", поворот " + Math.Round(s.Angle).ToString() + "°";
 				if (s.CurrentRadius < s.Radius - 0.5)
 					info += " (растёт)";
