@@ -68,6 +68,13 @@ class KPK_Client
 		Send(KPK_C.OPEN);
 	}
 
+	// the VPP panel: «Куратор» without the device (the server checks KPK:Admin)
+	static void RequestOpenAdmin()
+	{
+		s_WantOpen = true;
+		Send(KPK_C.OPEN_ADMIN);
+	}
+
 	static void NotifyClosed()
 	{
 		s_WantOpen = false;

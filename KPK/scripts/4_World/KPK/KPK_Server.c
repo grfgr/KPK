@@ -90,6 +90,7 @@ class KPK_Server
 	ref map<string, bool> m_Open;
 	ref map<string, int> m_OpenModel;               // steamId -> KPK_Model the KPK was opened with
 	ref map<string, EntityAI> m_OpenDevice;         // steamId -> the device itself
+	protected ref map<string, bool> m_VppOpen = new map<string, bool>();   // «Куратор» opened from the VPP panel (no device)
 	ref map<string, int> m_LoginFails;
 	ref map<string, int> m_LockedUntil;           // GetTime() ms
 	ref map<string, vector> m_LastPos;
@@ -674,6 +675,7 @@ class KPK_Server
 		m_NoDeviceSec.Remove(steamId);
 		m_Inspect.Remove(steamId);
 		m_Incoming.Remove(steamId);
+		m_VppOpen.Remove(steamId);
 	}
 
 	// one chunk from a client; handles the message once it is complete
@@ -1607,6 +1609,12 @@ class KPK_Server
 			PlayerBase player;
 			if (!online.Find(steamId, player))
 				continue;
+			// «Куратор» from the VPP panel has no device to lose
+			if (m_VppOpen.Contains(steamId))
+			{
+				m_NoDeviceSec.Remove(steamId);
+				continue;
+			}
 			EntityAI carried = KPK_Device.FindOn(player, true);
 			// the battery died: the KPK switches off and the session ends
 			if (carried && m_Settings.RequireBattery && KPK_Device.GetBatteryLevel(carried) <= 0)
@@ -1672,7 +1680,7 @@ class KPK_Server
 				continue;
 
 			// battery drain while the KPK is open
-			if (m_Open.Contains(steamId) && m_Settings.RequireBattery)
+			if (m_Open.Contains(steamId) && m_Settings.RequireBattery && !m_VppOpen.Contains(steamId))
 			{
 				EntityAI device = OpenDevice(player, steamId);
 				float level = -1;
@@ -1809,6 +1817,10 @@ class KPK_Server
 			case KPK_C.CLOSE:
 				m_Open.Remove(steamId);
 				m_Inspect.Remove(steamId);
+				m_VppOpen.Remove(steamId);
+				return;
+			case KPK_C.OPEN_ADMIN:
+				HandleOpenAdmin(player, steamId);
 				return;
 			case KPK_C.REGISTER:
 				HandleRegister(player, steamId, req);
@@ -2723,6 +2735,25 @@ class KPK_Server
 		m_Open.Set(steamId, true);
 		m_OpenModel.Set(steamId, deviceModel);
 		m_OpenDevice.Set(steamId, device);
+		SendView(player);
+	}
+
+	// the VPP panel («KPK Admin» button): «Куратор» with all its admin powers, no device needed
+	protected void HandleOpenAdmin(PlayerBase player, string steamId)
+	{
+		if (!player.IsAlive())
+			return;
+		if (!IsAdminId(steamId))
+		{
+			SendRaw(player, KPK_S.DENIED, "НЕТ ПРАВА " + PERM_ADMIN + " (VPP)");
+			return;
+		}
+		if (!m_Settings.PasswordOncePerSession && !m_Open.Contains(steamId))
+			m_LoggedIn.Remove(steamId);
+		m_Open.Set(steamId, true);
+		m_OpenModel.Set(steamId, KPK_Model.ADMIN);
+		m_OpenDevice.Remove(steamId);
+		m_VppOpen.Set(steamId, true);
 		SendView(player);
 	}
 
