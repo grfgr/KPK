@@ -89,7 +89,52 @@ FrameWidgetClass rootFrame {
      hexactpos 0
      vexactpos 0
      hexactsize 0
-     vexactsize 0
+     vexactsize 0 {
+      TextListboxWidgetClass ListPlayers {
+       visible 0
+       color 1 1 1 1
+       position 0 0
+       size 0.3 0.3
+       hexactpos 0
+       vexactpos 0
+       hexactsize 0
+       vexactsize 0
+       style VPPListbox
+      }
+      TextListboxWidgetClass ListFactions {
+       visible 0
+       color 1 1 1 1
+       position 0 0
+       size 0.3 0.3
+       hexactpos 0
+       vexactpos 0
+       hexactsize 0
+       vexactsize 0
+       style VPPListbox
+      }
+      TextListboxWidgetClass ListMembers {
+       visible 0
+       color 1 1 1 1
+       position 0 0
+       size 0.3 0.3
+       hexactpos 0
+       vexactpos 0
+       hexactsize 0
+       vexactsize 0
+       style VPPListbox
+      }
+      TextListboxWidgetClass ListTasks {
+       visible 0
+       color 1 1 1 1
+       position 0 0
+       size 0.3 0.3
+       hexactpos 0
+       vexactpos 0
+       hexactsize 0
+       vexactsize 0
+       style VPPListbox
+      }
+     }
     }
    }
   }

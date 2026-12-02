@@ -115,9 +115,9 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		// a list that was not created (layout missing in the PBO) would break every update
 		if (!m_PlayerList || !m_FactionList || !m_MemberList || !m_TaskList)
 		{
-			Print("[KPK] !!! KPK Admin: list widgets not created (KPK/gui/layouts/kpkvpp_list.layout missing in the PBO?)");
+			Print("[KPK] !!! KPK Admin: list widgets not created (old kpkvpp_window.layout in the PBO?)");
 			if (m_Status)
-				m_Status.SetText("Ошибка: нет KPK/gui/layouts/kpkvpp_list.layout в PBO, пересоберите мод");
+				m_Status.SetText("Ошибка: списки не созданы, пересоберите мод (gui/layouts)");
 			return;
 		}
 		m_Init = true;
@@ -162,9 +162,21 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		return b;
 	}
 
-	protected TextListboxWidget MkList(int tab, float x, float y, float w, float h)
+	// the lists live in kpkvpp_window.layout itself (the separate kpkvpp_list.layout went missing in some builds)
+	protected TextListboxWidget MkList(int tab, string name, float x, float y, float w, float h)
 	{
-		return TextListboxWidget.Cast(Make(tab, "kpkvpp_list.layout", x, y, w, h));
+		TextListboxWidget list = null;
+		if (m_Content)
+			list = TextListboxWidget.Cast(m_Content.FindAnyWidget(name));
+		if (!list)
+			return TextListboxWidget.Cast(Make(tab, "kpkvpp_list.layout", x, y, w, h));
+
+		list.SetPos(x, y);
+		list.SetSize(w, h);
+		list.Show(true);
+		if (tab >= 0)
+			TabWidgets(tab).Insert(list);
+		return list;
 	}
 
 	protected void SetText(ButtonWidget b, string text)
@@ -213,7 +225,7 @@ class MenuKPKAdmin extends AdminHudSubMenu
 	{
 		int T = TAB_PLAYERS;
 		MkLabel(T, "Игроки (в сети сверху)", 0.0, 0.07, 0.4, 0.04);
-		m_PlayerList = MkList(T, 0.0, 0.115, 0.4, 0.75);
+		m_PlayerList = MkList(T, "ListPlayers", 0.0, 0.115, 0.4, 0.75);
 		m_BtnInspect = MkButton(T, "Смотреть КПК", 0.0, 0.88, 0.195, 0.055);
 		m_BtnInspectOff = MkButton(T, "Закрыть просмотр", 0.205, 0.88, 0.195, 0.055);
 		MkLabel(T, "КПК игрока (только чтение)", 0.42, 0.07, 0.58, 0.04);
@@ -224,9 +236,9 @@ class MenuKPKAdmin extends AdminHudSubMenu
 	{
 		int T = TAB_FACTIONS;
 		MkLabel(T, "Группировки", 0.0, 0.07, 0.3, 0.04);
-		m_FactionList = MkList(T, 0.0, 0.115, 0.3, 0.42);
+		m_FactionList = MkList(T, "ListFactions", 0.0, 0.115, 0.3, 0.42);
 		MkLabel(T, "Состав (выберите бойца)", 0.0, 0.55, 0.3, 0.04);
-		m_MemberList = MkList(T, 0.0, 0.595, 0.3, 0.34);
+		m_MemberList = MkList(T, "ListMembers", 0.0, 0.595, 0.3, 0.34);
 
 		float x = 0.32;
 		m_FactionInfo = MkText(T, x, 0.07, 0.68, 0.17);
@@ -267,7 +279,7 @@ class MenuKPKAdmin extends AdminHudSubMenu
 	{
 		int T = TAB_TASKS;
 		MkLabel(T, "Задания: для всех, группировок и групп", 0.0, 0.07, 0.55, 0.04);
-		m_TaskList = MkList(T, 0.0, 0.115, 0.55, 0.58);
+		m_TaskList = MkList(T, "ListTasks", 0.0, 0.115, 0.55, 0.58);
 		m_TaskInfo = MkText(T, 0.0, 0.71, 0.55, 0.16);
 		m_BtnTaskDone = MkButton(T, "Выполнено", 0.0, 0.885, 0.13, 0.055);
 		m_BtnTaskFail = MkButton(T, "Провалено", 0.14, 0.885, 0.13, 0.055);
