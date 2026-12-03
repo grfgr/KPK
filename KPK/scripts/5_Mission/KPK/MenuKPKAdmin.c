@@ -125,7 +125,8 @@ class MenuKPKAdmin extends AdminHudSubMenu
 
 	// ---------------------------------------------------------------- widget helpers (tab -1 = always shown)
 
-	// a thin frame around a block (list, map, text): drawn just outside the block, clicks pass through
+	// a thin rim behind a map: ONE panel a little bigger than the block (the engine caps how many widgets all
+	// mods together may create, a 5-widget frame per block ate that up)
 	protected void Box(int tab, float x, float y, float w, float h)
 	{
 		if (!m_Content)
@@ -133,8 +134,8 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		Widget b = GetGame().GetWorkspace().CreateWidgets(DIR + "kpkvpp_box.layout", m_Content);
 		if (!b)
 			return;
-		b.SetPos(x - 0.004, y - 0.006);
-		b.SetSize(w + 0.008, h + 0.012);
+		b.SetPos(x - 0.002, y - 0.003);
+		b.SetSize(w + 0.004, h + 0.006);
 		if (tab >= 0)
 			TabWidgets(tab).Insert(b);
 	}
@@ -161,7 +162,6 @@ class MenuKPKAdmin extends AdminHudSubMenu
 
 	protected MultilineTextWidget MkText(int tab, float x, float y, float w, float h)
 	{
-		Box(tab, x, y, w, h);
 		return MultilineTextWidget.Cast(Make(tab, "kpkvpp_mtext.layout", x, y, w, h));
 	}
 
@@ -180,7 +180,6 @@ class MenuKPKAdmin extends AdminHudSubMenu
 	// the lists live in kpkvpp_window.layout itself (the separate kpkvpp_list.layout went missing in some builds)
 	protected TextListboxWidget MkList(int tab, string name, float x, float y, float w, float h)
 	{
-		Box(tab, x, y, w, h);
 		TextListboxWidget list = null;
 		if (m_Content)
 			list = TextListboxWidget.Cast(m_Content.FindAnyWidget(name));
