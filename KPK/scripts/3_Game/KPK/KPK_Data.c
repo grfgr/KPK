@@ -49,6 +49,7 @@ class KPK_Task
 	string Author;     // callsign of whoever wrote a party / faction task
 	string FactionId;  // faction tasks: whose (public ones are shown to everybody)
 	int PartyId;       // party tasks: which party (the admin removes tasks of any party)
+	string Progress;   // set by other mods (quests): "4 / 15", "условия выполнены"; "" = none
 };
 
 // Reputation with a faction: groundwork. Change through KPK_Server.AddReputation().

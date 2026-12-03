@@ -2133,7 +2133,10 @@ class KPK_Menu extends UIScriptedMenu
 		array<int> colors = new array<int>();
 		foreach (KPK_Task t : v.Tasks)
 		{
-			names.Insert(TaskTag(t) + t.Title);
+			string taskRow = TaskTag(t) + t.Title;
+			if (t.Progress != "" && t.Status == 0)
+				taskRow += "   [" + t.Progress + "]";
+			names.Insert(taskRow);
 			if (t.Status == 1)
 				colors.Insert(KPK_UI.C_DIM);
 			else if (t.Status == 2)
@@ -2192,6 +2195,8 @@ class KPK_Menu extends UIScriptedMenu
 		if (task.Reward != "")
 			text += "Награда:  " + task.Reward + "\n";
 		text += "Статус:  " + TaskStatus(task.Status) + "\n";
+		if (task.Progress != "")
+			text += "Прогресс:  " + task.Progress + "\n";
 		text += "Получено:  " + task.Date + "\n\n";
 		text += KPK_Util.FromWire(task.Description);
 		m_TaskText.SetText(text);

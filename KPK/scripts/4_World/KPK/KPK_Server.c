@@ -1394,6 +1394,34 @@ class KPK_Server
 		}
 	}
 
+	// Updates a task given by GiveTask: description, progress ("4 / 15"), status. False when there is no such task.
+	// e.g. the Quest mod: KPK_Server.Get().UpdateTask(steamId, "quest_3", text, "4 / 15", 0);
+	bool UpdateTask(string steamId, string id, string description, string progress, int status)
+	{
+		KPK_Account acc = GetAccount(steamId);
+		if (!acc)
+			return false;
+		string safeId = KPK_Util.Safe(id);
+		foreach (KPK_Task t : acc.Tasks)
+		{
+			if (t.Id != safeId)
+				continue;
+			string desc = KPK_Util.Safe(description, false);
+			string prog = KPK_Util.Safe(progress);
+			if (t.Description == desc && t.Progress == prog && t.Status == status)
+				return true;
+			t.Description = desc;
+			t.Progress = prog;
+			t.Status = status;
+			MarkDirty(steamId);
+			PlayerBase p = FindOnline(steamId);
+			if (p && m_Open.Contains(steamId))
+				SendView(p);
+			return true;
+		}
+		return false;
+	}
+
 	// status: 0 active, 1 completed, 2 failed
 	void SetTaskStatus(string steamId, string id, int status)
 	{
