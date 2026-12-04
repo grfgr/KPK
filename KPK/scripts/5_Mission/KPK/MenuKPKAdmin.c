@@ -170,6 +170,36 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		return EditBoxWidget.Cast(Make(tab, "kpkvpp_edit.layout", x, y, w, h));
 	}
 
+	// fields for long text: the text is broken into lines inside the box, the mouse wheel scrolls it
+	protected ref array<ref KPKVppTextBox> m_Boxes = new array<ref KPKVppTextBox>();
+
+	protected EditBoxWidget MkLongEdit(int tab, float x, float y, float w, float h)
+	{
+		Widget root = Make(tab, "kpkvpp_tbox.layout", x, y, w, h);
+		if (!root)
+			return MkEdit(tab, x, y, w, h);
+		KPKVppTextBox box = new KPKVppTextBox(root);
+		if (!box.m_Input)
+			return null;
+		m_Boxes.Insert(box);
+		return box.m_Input;
+	}
+
+	override bool OnMouseWheel(Widget w, int x, int y, int wheel)
+	{
+		foreach (KPKVppTextBox box : m_Boxes)
+		{
+			if (!box.Owns(w))
+				continue;
+			if (wheel > 0)
+				box.Scroll(-1);
+			else
+				box.Scroll(1);
+			return true;
+		}
+		return super.OnMouseWheel(w, x, y, wheel);
+	}
+
 	protected ButtonWidget MkButton(int tab, string text, float x, float y, float w, float h)
 	{
 		ButtonWidget b = ButtonWidget.Cast(Make(tab, "kpkvpp_button.layout", x, y, w, h));
@@ -269,16 +299,16 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		m_BtnRemoveFaction = MkButton(T, "Удалить группировку", x + (bw + 0.006) * 3, 0.31, bw, 0.05);
 
 		MkLabel(T, "Описание", x, 0.38, 0.12, 0.05);
-		m_EdDesc = MkEdit(T, x + 0.12, 0.38, 0.4, 0.05);
+		m_EdDesc = MkLongEdit(T, x + 0.12, 0.38, 0.4, 0.05);
 		m_BtnSaveDesc = MkButton(T, "Сохранить", x + 0.53, 0.38, 0.15, 0.05);
 		MkLabel(T, "Местоположение", x, 0.44, 0.12, 0.05);
-		m_EdLoc = MkEdit(T, x + 0.12, 0.44, 0.4, 0.05);
+		m_EdLoc = MkLongEdit(T, x + 0.12, 0.44, 0.4, 0.05);
 		m_BtnSaveLoc = MkButton(T, "Сохранить", x + 0.53, 0.44, 0.15, 0.05);
 		m_BtnLocMe = MkButton(T, "Точка = где я стою", x + 0.12, 0.5, 0.2, 0.05);
 		m_BtnLocClear = MkButton(T, "Убрать с карты", x + 0.33, 0.5, 0.19, 0.05);
 
 		MkLabel(T, "Позывной / Steam64", x, 0.59, 0.12, 0.05);
-		m_EdMember = MkEdit(T, x + 0.12, 0.59, 0.4, 0.05);
+		m_EdMember = MkLongEdit(T, x + 0.12, 0.59, 0.4, 0.05);
 		m_BtnEnroll = MkButton(T, "Зачислить", x + 0.53, 0.59, 0.15, 0.05);
 		m_BtnRoleMember = MkButton(T, "В бойцы", x + 0.12, 0.65, 0.13, 0.05);
 		m_BtnRoleDeputy = MkButton(T, "В замы", x + 0.255, 0.65, 0.13, 0.05);
@@ -286,7 +316,7 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		m_BtnKick = MkButton(T, "Исключить", x + 0.53, 0.65, 0.15, 0.05);
 
 		MkLabel(T, "Новая группировка", x, 0.75, 0.12, 0.05);
-		m_EdNewFaction = MkEdit(T, x + 0.12, 0.75, 0.4, 0.05);
+		m_EdNewFaction = MkLongEdit(T, x + 0.12, 0.75, 0.4, 0.05);
 		m_BtnCreateFaction = MkButton(T, "Создать", x + 0.53, 0.75, 0.15, 0.05);
 	}
 
@@ -304,11 +334,11 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		float x = 0.58;
 		MkLabel(T, "Новое задание", x, 0.07, 0.42, 0.04);
 		MkLabel(T, "Название", x, 0.12, 0.12, 0.05);
-		m_EdTaskTitle = MkEdit(T, x + 0.12, 0.12, 0.3, 0.05);
+		m_EdTaskTitle = MkLongEdit(T, x + 0.12, 0.12, 0.3, 0.05);
 		MkLabel(T, "Описание", x, 0.18, 0.12, 0.05);
-		m_EdTaskDesc = MkEdit(T, x + 0.12, 0.18, 0.3, 0.05);
+		m_EdTaskDesc = MkLongEdit(T, x + 0.12, 0.18, 0.3, 0.05);
 		MkLabel(T, "Награда", x, 0.24, 0.12, 0.05);
-		m_EdTaskReward = MkEdit(T, x + 0.12, 0.24, 0.3, 0.05);
+		m_EdTaskReward = MkLongEdit(T, x + 0.12, 0.24, 0.3, 0.05);
 		MkLabel(T, "Кому", x, 0.3, 0.12, 0.05);
 		m_BtnTaskTarget = MkButton(T, "", x + 0.12, 0.3, 0.3, 0.05);
 		m_BtnTaskCreate = MkButton(T, "Выдать задание", x + 0.12, 0.37, 0.3, 0.055);
@@ -340,6 +370,8 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		super.OnUpdate(timeslice);
 		if (!m_Init || !IsSubMenuVisible())
 			return;
+		foreach (KPKVppTextBox syncBox : m_Boxes)
+			syncBox.Sync();
 		m_RefreshIn -= timeslice;
 		if (m_RefreshIn <= 0)
 		{
