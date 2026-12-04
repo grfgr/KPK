@@ -233,8 +233,11 @@ class MenuKPKAdmin extends AdminHudSubMenu
 
 	protected void SetText(ButtonWidget b, string text)
 	{
-		if (b)
-			b.SetText(text);
+		if (!b)
+			return;
+		TextWidget t = TextWidget.Cast(b.FindAnyWidget("Label"));
+		if (t)
+			t.SetText(text);
 	}
 
 	protected string Val(EditBoxWidget e)
