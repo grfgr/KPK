@@ -1422,6 +1422,57 @@ class KPK_Server
 		return false;
 	}
 
+	// Removes a task given by GiveTask from every account (online and offline), e.g. when the quest was deleted.
+	// Returns how many players had it. e.g. KPK_Server.Get().RemoveTaskEverywhere("quest_3");
+	int RemoveTaskEverywhere(string id)
+	{
+		string safeId = KPK_Util.Safe(id);
+		array<string> ids = new array<string>();
+		string fileName;
+		FileAttr attr;
+		FindFileHandle finder = FindFile(KPK_Settings.ACCOUNTS_DIR + "/*.json", fileName, attr, 0);
+		if (finder)
+		{
+			bool more = true;
+			while (more)
+			{
+				if (fileName.Length() > 5)
+					ids.Insert(fileName.Substring(0, fileName.Length() - 5));
+				more = FindNextFile(finder, fileName, attr);
+			}
+			CloseFindFile(finder);
+		}
+		foreach (string cachedId, KPK_Account cachedAcc : m_Accounts)
+		{
+			if (ids.Find(cachedId) < 0)
+				ids.Insert(cachedId);
+		}
+		int removed = 0;
+		foreach (string steamId : ids)
+		{
+			KPK_Account acc = GetAccount(steamId);
+			if (!acc || !acc.Tasks)
+				continue;
+			bool had = false;
+			for (int i = acc.Tasks.Count() - 1; i >= 0; i--)
+			{
+				if (acc.Tasks[i].Id == safeId)
+				{
+					acc.Tasks.Remove(i);
+					had = true;
+				}
+			}
+			if (!had)
+				continue;
+			removed++;
+			SaveAccount(steamId);
+			PlayerBase p = FindOnline(steamId);
+			if (p && m_Open.Contains(steamId))
+				SendView(p);
+		}
+		return removed;
+	}
+
 	// status: 0 active, 1 completed, 2 failed
 	void SetTaskStatus(string steamId, string id, int status)
 	{
