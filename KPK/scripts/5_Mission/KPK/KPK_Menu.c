@@ -1368,9 +1368,8 @@ class KPK_Menu extends UIScriptedMenu
 	protected void SyncTextBoxes()
 	{
 		Widget focus = GetFocus();
-		bool blink = (GetGame().GetTime() / 500) % 2 == 0;
 		foreach (KPK_TextBox tb : m_TextBoxes)
-			tb.Sync(BoxChars(tb.m_Root), focus == tb.m_Input && blink);
+			tb.Sync(BoxChars(tb.m_Root), focus == tb.m_Input);
 	}
 
 	protected KPK_Marker SelectedMarker()
@@ -2681,7 +2680,7 @@ class KPK_Menu extends UIScriptedMenu
 
 		// the text boxes show what was typed (see KPK_TextBox)
 		m_TextBoxTime += timeslice;
-		if (m_TextBoxTime > 0.05)
+		if (m_TextBoxTime >= 0)
 		{
 			m_TextBoxTime = 0;
 			SyncTextBoxes();

@@ -404,7 +404,16 @@ class KPK_TextBox
 			m_Line = KPK_UI.Text(m_Root, "", 0.02, 0, 0.96, 1, 15, KPK_UI.C_WHITE);
 	}
 
-	void Sync(int chars, bool cursor)
+	// our cursor (letters): the engine's own one is kept at the end of the text, what it types is moved here
+	int m_Caret = -1;
+	string m_LastText = "#";
+	bool m_WasFocused;
+	int m_HeldKey;
+	int m_HeldSince;
+	int m_LastRepeat;
+	int m_ViewStart;     // one line: the first letter shown
+
+	void Sync(int chars, bool focused)
 	{
 		if (!m_Input)
 			return;
@@ -417,35 +426,108 @@ class KPK_TextBox
 			m_Input.SetText(cleaned);
 			text = cleaned;
 		}
+		// an arrow moved the focus to another field: it comes back
+		if (!focused && m_WasFocused && ArrowDown())
+		{
+			SetFocus(m_Input);
+			focused = true;
+		}
+		int len = text.LengthUtf8();
+		if (focused && !m_WasFocused)
+		{
+			m_Caret = len;
+			m_Input.SetText(text);
+		}
+		m_WasFocused = focused;
+		if (focused)
+		{
+			if (m_LastText != "#" && text != m_LastText)
+			{
+				string edited = PlaceEdit(m_LastText, text);
+				if (edited != text)
+				{
+					m_Input.SetText(edited);
+					text = edited;
+				}
+			}
+			else
+			{
+				int stepped = StepKeys(len);
+				if (stepped == 5 && m_Caret < len)
+				{
+					text = text.SubstringUtf8(0, m_Caret) + text.SubstringUtf8(m_Caret + 1, len - m_Caret - 1);
+					m_Input.SetText(text);
+				}
+				else if (stepped > 0)
+				{
+					m_Input.SetText(text);
+				}
+			}
+			len = text.LengthUtf8();
+			m_Caret = Math.Clamp(m_Caret, 0, len);
+		}
+		m_LastText = text;
+
 		if (m_Mask)
 		{
 			string stars = "";
-			for (int st = text.LengthUtf8(); st > 0; st--)
+			for (int st = len; st > 0; st--)
 				stars += "*";
 			text = stars;
 		}
 		string shown = text;
 		if (m_Multi && chars > 2)
 		{
-			// wrapping is redone only when the text or the box changed
-			if (text != m_WrapSource || chars != m_WrapChars)
+			array<string> lines = new array<string>();
+			array<int> starts = new array<int>();
+			KPKVppTextBox.WrapInto(text, chars, lines, starts);
+			if (focused)
 			{
-				m_WrapSource = text;
-				m_WrapChars = chars;
-				m_Wrapped = Wrap(text, chars);
+				int caretLine = 0;
+				for (int cl = 0; cl < starts.Count(); cl++)
+				{
+					if (starts[cl] <= m_Caret)
+						caretLine = cl;
+				}
+				string line = lines[caretLine];
+				int col = Math.Clamp(m_Caret - starts[caretLine], 0, line.LengthUtf8());
+				lines.Set(caretLine, line.SubstringUtf8(0, col) + "|" + line.SubstringUtf8(col, line.LengthUtf8() - col));
 			}
-			shown = m_Wrapped;
+			shown = "";
+			for (int li = 0; li < lines.Count(); li++)
+			{
+				if (li > 0)
+					shown += "\n";
+				shown += lines[li];
+			}
 		}
-		if (!m_Multi && chars > 2)
+		else if (chars > 2)
 		{
-			// one line: only the end of a long text, so what is being typed stays visible
+			// one line: the part of a long text around the cursor
 			int room = chars - 1;
-			int len = text.LengthUtf8();
-			if (len > room)
-				shown = ".." + text.SubstringUtf8(len - room + 2, room - 2);
+			int caretAt = len;
+			if (focused)
+				caretAt = m_Caret;
+			if (caretAt < m_ViewStart)
+				m_ViewStart = caretAt;
+			if (caretAt > m_ViewStart + room)
+				m_ViewStart = caretAt - room;
+			m_ViewStart = Math.Clamp(m_ViewStart, 0, Math.Max(0, len - room));
+			if (len <= room)
+				m_ViewStart = 0;
+			int take = Math.Min(room, len - m_ViewStart);
+			string part = text.SubstringUtf8(m_ViewStart, take);
+			if (focused)
+			{
+				int pc = Math.Clamp(caretAt - m_ViewStart, 0, take);
+				part = part.SubstringUtf8(0, pc) + "|" + part.SubstringUtf8(pc, take - pc);
+			}
+			shown = part;
 		}
-		if (cursor)
-			shown += "_";
+		else if (focused)
+		{
+			shown += "|";
+		}
 		if (shown == m_Shown)
 			return;
 		m_Shown = shown;
@@ -453,6 +535,76 @@ class KPK_TextBox
 			m_Lines.SetText(shown);
 		if (m_Line)
 			m_Line.SetText(shown);
+	}
+
+	protected bool ArrowDown()
+	{
+		return KeyState(KeyCode.KC_LEFT) || KeyState(KeyCode.KC_RIGHT) || KeyState(KeyCode.KC_UP) || KeyState(KeyCode.KC_DOWN);
+	}
+
+	// the engine (cursor at the end) added / removed letters at the end: they go to our cursor
+	protected string PlaceEdit(string before, string after)
+	{
+		int lenB = before.LengthUtf8();
+		int lenA = after.LengthUtf8();
+		int c = Math.Clamp(m_Caret, 0, lenB);
+		if (lenA > lenB && after.IndexOf(before) == 0)
+		{
+			string added = after.Substring(before.Length(), after.Length() - before.Length());
+			m_Caret = c + lenA - lenB;
+			return before.SubstringUtf8(0, c) + added + before.SubstringUtf8(c, lenB - c);
+		}
+		if (lenA < lenB && before.IndexOf(after) == 0)
+		{
+			int removed = lenB - lenA;
+			if (removed > c)
+				removed = c;
+			m_Caret = c - removed;
+			return before.SubstringUtf8(0, c - removed) + before.SubstringUtf8(c, lenB - c);
+		}
+		m_Caret = KPKVppTextBox.CaretAfterEdit(before, after);
+		return after;
+	}
+
+	// arrows / Home / End / Delete with repeat; returns the key stepped (0 none, 5 Delete)
+	protected int StepKeys(int len)
+	{
+		int key = 0;
+		if (KeyState(KeyCode.KC_LEFT))
+			key = 1;
+		else if (KeyState(KeyCode.KC_RIGHT))
+			key = 2;
+		else if (KeyState(KeyCode.KC_HOME))
+			key = 3;
+		else if (KeyState(KeyCode.KC_END))
+			key = 4;
+		else if (KeyState(KeyCode.KC_DELETE))
+			key = 5;
+		int now = GetGame().GetTime();
+		bool step = false;
+		if (key != m_HeldKey)
+		{
+			m_HeldKey = key;
+			m_HeldSince = now;
+			m_LastRepeat = now;
+			step = key != 0;
+		}
+		else if (key != 0 && now - m_HeldSince > 450 && now - m_LastRepeat > 40)
+		{
+			m_LastRepeat = now;
+			step = true;
+		}
+		if (!step)
+			return 0;
+		if (key == 1)
+			m_Caret--;
+		else if (key == 2)
+			m_Caret++;
+		else if (key == 3)
+			m_Caret = 0;
+		else if (key == 4)
+			m_Caret = len;
+		return key;
 	}
 
 	// the last letter of the text cut in half (a lone lead byte of a multi-byte UTF-8 letter)
