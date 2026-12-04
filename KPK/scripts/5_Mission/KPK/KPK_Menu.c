@@ -55,6 +55,7 @@ class KPK_Menu extends UIScriptedMenu
 	static const int B_TS_SEND = 514;
 	static const int B_TS_CANCEL = 515;
 	static const int B_TS_SCOPE = 516;
+	static const int B_TS_ABORT = 517;
 	static const int B_C_SEND = 600;
 	static const int B_C_PUBLIC = 601;
 	static const int B_C_OLDER = 602;
@@ -1849,6 +1850,8 @@ class KPK_Menu extends UIScriptedMenu
 		AddButton(m_TaskViewBox, B_TS_DONE, "ВЫПОЛНЕНО", 0.04, 0.9, 0.3, 0.06);
 		AddButton(m_TaskViewBox, B_TS_FAIL, "ПРОВАЛЕНО", 0.36, 0.9, 0.3, 0.06);
 		AddButton(m_TaskViewBox, B_TS_DEL, "УДАЛИТЬ", 0.68, 0.9, 0.28, 0.06);
+		// his own task from a quest giver / script: abort it (or remove a finished one)
+		AddButton(m_TaskViewBox, B_TS_ABORT, "ПРЕРВАТЬ ЗАДАНИЕ", 0.04, 0.9, 0.44, 0.06);
 		// writing a task for the party / faction (leaders only)
 		m_TaskEditBox = KPK_UI.Panel(right, 0, 0, 1, 1, 0, true);
 		KPK_UI.Text(m_TaskEditBox, "Название задания", 0.03, 0.08, 0.6, 0.04, 13, KPK_UI.C_DIM);
@@ -2115,6 +2118,24 @@ class KPK_Menu extends UIScriptedMenu
 		KPK_Client.SendText(KPK_C.TASK_SET, selTask.Id, owner, newStatus, remove);
 	}
 
+	// two presses: the first one asks again
+	protected string m_AbortArm = "";
+
+	protected void AbortOwnTask()
+	{
+		KPK_Task own = SelectedTask();
+		if (!own || own.Scope != KPK_Scope.PERSONAL)
+			return;
+		if (m_AbortArm != own.Id)
+		{
+			m_AbortArm = own.Id;
+			RefreshTasks();
+			return;
+		}
+		m_AbortArm = "";
+		KPK_Client.SendText(KPK_C.TASK_SET, own.Id, "", 2, 1);
+	}
+
 	protected void RefreshTasks()
 	{
 		// a part of the page that the engine refused to create must not break the whole window
@@ -2162,6 +2183,18 @@ class KPK_Menu extends UIScriptedMenu
 		m_ById.Get(B_TS_DONE).Show(editable);
 		m_ById.Get(B_TS_FAIL).Show(editable && active);
 		m_ById.Get(B_TS_DEL).Show(editable);
+		bool own = task && task.Scope == KPK_Scope.PERSONAL;
+		KPK_Button abortBtn = m_ById.Get(B_TS_ABORT);
+		if (abortBtn)
+		{
+			abortBtn.Show(own);
+			if (own && m_AbortArm == task.Id)
+				m_ById.Get(B_TS_ABORT).SetText("ТОЧНО ПРЕРВАТЬ?");
+			else if (own && !active)
+				m_ById.Get(B_TS_ABORT).SetText("УБРАТЬ ИЗ СПИСКА");
+			else
+				m_ById.Get(B_TS_ABORT).SetText("ПРЕРВАТЬ ЗАДАНИЕ");
+		}
 		if (active)
 			m_ById.Get(B_TS_DONE).SetText("ВЫПОЛНЕНО");
 		else
@@ -3046,6 +3079,9 @@ class KPK_Menu extends UIScriptedMenu
 				break;
 			case B_TS_DEL:
 				TaskAction(id);
+				break;
+			case B_TS_ABORT:
+				AbortOwnTask();
 				break;
 
 			// notes

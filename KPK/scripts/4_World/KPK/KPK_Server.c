@@ -75,6 +75,10 @@ class KPK_ChatIndex
 
 class KPK_Server
 {
+	// a player aborted (or removed) one of his own tasks given by a script (GiveTask): (string steamId, string taskId)
+	// e.g. the Quest mod drops the quest: KPK_Server.s_OnTaskAbort.Insert(MyHandler);
+	static ref ScriptInvoker s_OnTaskAbort = new ScriptInvoker();
+
 	protected ref map<string, bool> m_MateHasDevice = new map<string, bool>();   // per mates tick
 	protected ref map<string, float> m_NoDeviceSec = new map<string, float>();   // logged in, but no KPK on the player
 	protected ref map<string, string> m_Inspect = new map<string, string>();     // admin -> player whose KPK he views
@@ -3553,6 +3557,24 @@ class KPK_Server
 		}
 		else
 		{
+			// his own task given by a script (e.g. a quest): the player may abort it or remove a finished one
+			for (int pi = 0; pi < acc.Tasks.Count(); pi++)
+			{
+				KPK_Task own = acc.Tasks[pi];
+				if (own.Id != id)
+					continue;
+				string ownTitle = own.Title;
+				bool wasActive = own.Status == 0;
+				acc.Tasks.RemoveOrdered(pi);
+				MarkDirty(acc.SteamId);
+				if (wasActive)
+					Msg(player, "Задание «" + ownTitle + "» прервано");
+				else
+					Msg(player, "Задание «" + ownTitle + "» удалено");
+				s_OnTaskAbort.Invoke(acc.SteamId, id);
+				break;
+			}
+			SendView(player);
 			return;
 		}
 
