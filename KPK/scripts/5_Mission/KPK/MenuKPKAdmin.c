@@ -27,6 +27,8 @@ class MenuKPKAdmin extends AdminHudSubMenu
 	protected ButtonWidget m_TabBtnTasks;
 	protected TextWidget m_Status;
 	protected float m_RefreshIn;
+	protected int m_Built = -1;              // the tab whose widgets exist (the engine caps widgets of all mods together)
+	protected bool m_WasShown;
 
 	// players
 	protected TextListboxWidget m_PlayerList;
@@ -97,6 +99,11 @@ class MenuKPKAdmin extends AdminHudSubMenu
 	{
 		super.OnCreate(RootW);
 		M_SUB_WIDGET = CreateWidgets(DIR + "kpkvpp_window.layout");
+		if (!M_SUB_WIDGET)
+		{
+			Print("[KPK] !!! KPK Admin: the window was not created (too many widgets of all mods together?)");
+			return;
+		}
 		M_SUB_WIDGET.SetHandler(this);
 		m_TitlePanel = M_SUB_WIDGET.FindAnyWidget("Header");
 		m_closeButton = ButtonWidget.Cast(M_SUB_WIDGET.FindAnyWidget("BtnClose"));
@@ -115,19 +122,9 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		if (m_Status)
 			m_Status.SetColor(ARGB(255, 233, 163, 61));
 
-		BuildPlayers();
-		BuildFactions();
-		BuildTasks();
-		ShowTab(TAB_PLAYERS);
-		// a list that was not created (layout missing in the PBO) would break every update
-		if (!m_PlayerList || !m_FactionList || !m_MemberList || !m_TaskList)
-		{
-			Print("[KPK] !!! KPK Admin: list widgets not created (old kpkvpp_window.layout in the PBO?)");
-			if (m_Status)
-				m_Status.SetText("Ошибка: списки не созданы, пересоберите мод (gui/layouts)");
-			return;
-		}
 		m_Init = true;
+		ShowTab(TAB_PLAYERS);
+		Print("[KPK] KPK Admin window ready (v2: tabs built on demand)");
 	}
 
 	// ---------------------------------------------------------------- widget helpers (tab -1 = always shown)
@@ -179,6 +176,7 @@ class MenuKPKAdmin extends AdminHudSubMenu
 
 	// fields for long text: the text is broken into lines inside the box, the mouse wheel scrolls it
 	protected ref array<ref KPKVppTextBox> m_Boxes = new array<ref KPKVppTextBox>();
+	protected ref array<int> m_BoxTabs = new array<int>();
 
 	protected EditBoxWidget MkLongEdit(int tab, float x, float y, float w, float h)
 	{
@@ -189,6 +187,7 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		if (!box.m_Input)
 			return null;
 		m_Boxes.Insert(box);
+		m_BoxTabs.Insert(tab);
 		return box.m_Input;
 	}
 
@@ -257,18 +256,125 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		return m_TabPlayers;
 	}
 
+	protected bool IsList(Widget w)
+	{
+		return TextListboxWidget.Cast(w) != null;
+	}
+
+	// only the open tab has widgets: switching destroys the old tab and builds the new one
 	protected void ShowTab(int tab)
 	{
 		m_Tab = tab;
-		for (int t = 0; t < 3; t++)
+		if (!m_Init)
+			return;
+		if (m_Built != tab)
 		{
-			array<Widget> list = TabWidgets(t);
-			foreach (Widget w : list)
+			DestroyTab(m_Built);
+			m_Built = tab;
+			if (tab == TAB_FACTIONS)
+				BuildFactions();
+			else if (tab == TAB_TASKS)
+				BuildTasks();
+			else
+				BuildPlayers();
+		}
+		m_LastFactionRow = -2;
+		m_LastMemberRow = -2;
+		m_LastTaskRow = -2;
+		bool listsOk = true;
+		if (tab == TAB_PLAYERS && !m_PlayerList)
+			listsOk = false;
+		if (tab == TAB_FACTIONS && (!m_FactionList || !m_MemberList))
+			listsOk = false;
+		if (tab == TAB_TASKS && !m_TaskList)
+			listsOk = false;
+		if (!listsOk)
+		{
+			Print("[KPK] !!! KPK Admin: list widgets not created (tab " + tab + ")");
+			if (m_Status)
+				m_Status.SetText("Ошибка: список не создан (слишком много элементов интерфейса?)");
+		}
+		OnData();
+	}
+
+	protected void DestroyTab(int tab)
+	{
+		if (tab < 0)
+			return;
+		if (KPKVppTextBox.s_Caret)
+			KPKVppTextBox.s_Caret.Show(false);
+		array<Widget> widgets = TabWidgets(tab);
+		foreach (Widget gone : widgets)
+		{
+			if (!gone)
+				continue;
+			if (IsList(gone))
 			{
-				if (w)
-					w.Show(t == tab);
+				TextListboxWidget.Cast(gone).ClearItems();
+				gone.Show(false);
+			}
+			else
+				gone.Unlink();
+		}
+		widgets.Clear();
+		for (int b = m_Boxes.Count() - 1; b >= 0; b--)
+		{
+			if (m_BoxTabs[b] == tab)
+			{
+				m_Boxes.Remove(b);
+				m_BoxTabs.Remove(b);
 			}
 		}
+		if (tab == TAB_PLAYERS)
+		{
+			m_PlayerList = null;
+			m_BtnInspect = null;
+			m_BtnInspectOff = null;
+			m_InspectText = null;
+		}
+		else if (tab == TAB_FACTIONS)
+		{
+			m_FactionList = null;
+			m_MemberList = null;
+			m_FactionInfo = null;
+			m_EdNewFaction = null;
+			m_BtnCreateFaction = null;
+			m_BtnEncDesc = null;
+			m_BtnEncLeader = null;
+			m_BtnEncMembers = null;
+			m_BtnEncLoc = null;
+			m_BtnHidden = null;
+			m_BtnMates = null;
+			m_BtnColor = null;
+			m_BtnRemoveFaction = null;
+			m_EdDesc = null;
+			m_BtnSaveDesc = null;
+			m_EdLoc = null;
+			m_BtnSaveLoc = null;
+			m_BtnLocMe = null;
+			m_BtnLocClear = null;
+			m_EdMember = null;
+			m_BtnEnroll = null;
+			m_BtnRoleMember = null;
+			m_BtnRoleDeputy = null;
+			m_BtnRoleLeader = null;
+			m_BtnKick = null;
+		}
+		else if (tab == TAB_TASKS)
+		{
+			m_TaskList = null;
+			m_TaskInfo = null;
+			m_BtnTaskDone = null;
+			m_BtnTaskFail = null;
+			m_BtnTaskActive = null;
+			m_BtnTaskDelete = null;
+			m_EdTaskTitle = null;
+			m_EdTaskDesc = null;
+			m_EdTaskReward = null;
+			m_BtnTaskTarget = null;
+			m_BtnTaskCreate = null;
+		}
+		m_Built = -1;
 	}
 
 	// ---------------------------------------------------------------- build
@@ -416,8 +522,22 @@ class MenuKPKAdmin extends AdminHudSubMenu
 	override void OnUpdate(float timeslice)
 	{
 		super.OnUpdate(timeslice);
-		if (!m_Init || !IsSubMenuVisible())
+		if (!m_Init)
 			return;
+		bool shown = IsSubMenuVisible();
+		// a hidden window gives its widgets back (other mods' windows need them), an opened one builds its tab again
+		if (!shown)
+		{
+			if (m_WasShown)
+				DestroyTab(m_Built);
+			m_WasShown = false;
+			return;
+		}
+		if (!m_WasShown)
+		{
+			m_WasShown = true;
+			ShowTab(m_Tab);
+		}
 		UpdateWindowDrag();
 		foreach (KPKVppTextBox syncBox : m_Boxes)
 			syncBox.Sync();
@@ -428,8 +548,10 @@ class MenuKPKAdmin extends AdminHudSubMenu
 			Request();
 		}
 		// list selections (checked every frame)
-		int fr = m_FactionList.GetSelectedRow();
-		if (fr != m_LastFactionRow)
+		int fr = -2;
+		if (m_FactionList)
+			fr = m_FactionList.GetSelectedRow();
+		if (m_FactionList && fr != m_LastFactionRow)
 		{
 			m_LastFactionRow = fr;
 			KPK_VppFaction f = FactionAt(fr);
@@ -438,16 +560,20 @@ class MenuKPKAdmin extends AdminHudSubMenu
 			m_RemoveArm = "";
 			FillFactionDetails(true);
 		}
-		int mr = m_MemberList.GetSelectedRow();
-		if (mr != m_LastMemberRow)
+		int mr = -2;
+		if (m_MemberList)
+			mr = m_MemberList.GetSelectedRow();
+		if (m_MemberList && mr != m_LastMemberRow)
 		{
 			m_LastMemberRow = mr;
 			KPK_VppFaction mf = SelectedFaction();
-			if (mf && mr >= 0 && mr < mf.Members.Count())
+			if (mf && mr >= 0 && mr < mf.Members.Count() && m_EdMember)
 				m_EdMember.SetText(mf.Members[mr].Callsign);
 		}
-		int tr = m_TaskList.GetSelectedRow();
-		if (tr != m_LastTaskRow)
+		int tr = -2;
+		if (m_TaskList)
+			tr = m_TaskList.GetSelectedRow();
+		if (m_TaskList && tr != m_LastTaskRow)
 		{
 			m_LastTaskRow = tr;
 			m_TaskDelArm = "";
@@ -466,11 +592,18 @@ class MenuKPKAdmin extends AdminHudSubMenu
 	{
 		if (!m_Init)
 			return;
-		FillPlayers();
-		FillFactions();
-		FillFactionDetails(false);
-		FillTasks();
-		RefreshTaskTarget();
+		if (m_PlayerList && m_InspectText)
+			FillPlayers();
+		if (m_FactionList && m_MemberList && m_FactionInfo)
+		{
+			FillFactions();
+			FillFactionDetails(m_LastMemberRow == -2);
+		}
+		if (m_TaskList && m_TaskInfo)
+		{
+			FillTasks();
+			RefreshTaskTarget();
+		}
 	}
 
 	protected void FillPlayers()
@@ -550,6 +683,8 @@ class MenuKPKAdmin extends AdminHudSubMenu
 	// fields: only when another faction is picked (typing is not overwritten by the refresh)
 	protected void FillFactionDetails(bool fields)
 	{
+		if (!m_MemberList || !m_FactionInfo)
+			return;
 		KPK_VppFaction f = SelectedFaction();
 		m_MemberList.ClearItems();
 		if (!f)
@@ -591,7 +726,7 @@ class MenuKPKAdmin extends AdminHudSubMenu
 				m_MemberList.SetItemColor(r, 0, ARGB(255, 240, 160, 70));
 		}
 		m_LastMemberRow = m_MemberList.GetSelectedRow();
-		if (fields)
+		if (fields && m_EdDesc && m_EdLoc)
 		{
 			m_EdDesc.SetText(f.Description);
 			m_EdLoc.SetText(f.Location);
@@ -609,6 +744,8 @@ class MenuKPKAdmin extends AdminHudSubMenu
 
 	protected KPK_VppTask SelectedTask()
 	{
+		if (!m_TaskList)
+			return null;
 		int r = m_TaskList.GetSelectedRow();
 		array<ref KPK_VppTask> list = KPK_Client.s_Vpp.Tasks;
 		if (r < 0 || r >= list.Count())
@@ -636,6 +773,8 @@ class MenuKPKAdmin extends AdminHudSubMenu
 
 	protected void FillTaskInfo()
 	{
+		if (!m_TaskInfo)
+			return;
 		KPK_VppTask t = SelectedTask();
 		if (!t)
 		{
@@ -715,7 +854,7 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		if (w == m_TabBtnTasks) { ShowTab(TAB_TASKS); return true; }
 
 		// players
-		if (w == m_BtnInspect)
+		if (w == m_BtnInspect && m_PlayerList)
 		{
 			int pr = m_PlayerList.GetSelectedRow();
 			array<ref KPK_PlayerEntry> players = KPK_Client.s_Vpp.Players;
@@ -761,7 +900,8 @@ class MenuKPKAdmin extends AdminHudSubMenu
 		if (w == m_BtnCreateFaction)
 		{
 			FactionOp(KPK_AdminOp.CREATE, Val(m_EdNewFaction));
-			m_EdNewFaction.SetText("");
+			if (m_EdNewFaction)
+				m_EdNewFaction.SetText("");
 			return true;
 		}
 		if (w == m_BtnRemoveFaction)
